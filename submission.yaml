@@ -1,0 +1,13 @@
+name: agentple
+# Local dev model (token-plan). For a competition submission switch to a
+# google-cloud/<id> model; the harness reads MODEL_* so no code changes are needed.
+model_api: openai-compatible/qwen3.8-flash
+model_base_url: https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1
+install: >-
+  uv venv --python 3.12 /opt/harness/venv
+  && uv pip install --python /opt/harness/venv/bin/python -r {src}/requirements.txt
+serve: /opt/harness/venv/bin/python {src}/serve.py
+env:
+  MAX_OUTPUT_TOKENS: "32000"
+  WRAP_UP_SEC: "180"
+  TOOL_OUTPUT_CHARS: "20000"
