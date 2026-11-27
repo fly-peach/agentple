@@ -4,7 +4,7 @@ name: agentple
 model_api: openai-compatible/qwen3.8-flash
 model_base_url: https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1
 install: >-
-  uv venv --python 3.12 /opt/harness/venv
+  uv venv --python 3 /opt/harness/venv --python-preference only-system
   && uv pip install --python /opt/harness/venv/bin/python -r {src}/requirements.txt
 serve: /opt/harness/venv/bin/python {src}/serve.py
 env:
