@@ -45,6 +45,8 @@ def _model_settings() -> dict:
     settings: dict = {"max_tokens": config.MAX_OUTPUT_TOKENS}
     if config.REQUEST_TIMEOUT > 0:
         settings["timeout"] = config.REQUEST_TIMEOUT
+    if config.MODEL_REQUEST_TIMEOUT > 0:
+        settings["request_timeout"] = config.MODEL_REQUEST_TIMEOUT
     if config.REASONING_EFFORT:
         settings["extra_body"] = {"reasoning_effort": config.REASONING_EFFORT}
     return settings

@@ -93,6 +93,7 @@ defaults suit a six-hour task:
 |---|---|---|
 | `MAX_OUTPUT_TOKENS` | 32000 | Max tokens per model response |
 | `REQUEST_TIMEOUT` | 300 | Seconds before a stalled model request is abandoned and retried |
+| `MODEL_REQUEST_TIMEOUT` | 600 | Wall-clock deadline for one request including every retry |
 | `MODEL_MAX_ATTEMPTS` | 5 | Attempts for a transient model error |
 | `WRAP_UP_SEC` | 180 | Seconds reserved before the deadline for the final answer |
 | `TOOL_OUTPUT_CHARS` | 20000 | Character budget per tool result |
@@ -106,6 +107,7 @@ defaults suit a six-hour task:
 | `STAGE_WRITE_AT` | 0.50 | Budget fraction at which a complete rough deliverable is demanded |
 | `STAGE_VERIFY_AT` | 0.75 | Budget fraction at which the checklist is restated and verified |
 | `STAGE_FINAL_AT` | 0.90 | Budget fraction at which exploring stops |
+| `PROBE_MIN_SEC` | 30 | Re-probe interval while the final phase repeats |
 | `LOG_STEPS` | 1 | One JSON line per model/tool/phase event on stderr and on the protocol |
 | `MAX_TASK_SEC` | *(unset)* | Self-imposed cap for fast local iteration |
 

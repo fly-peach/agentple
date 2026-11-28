@@ -15,6 +15,7 @@ from __future__ import annotations
 import posixpath
 import re
 import shlex
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -145,6 +146,8 @@ class StageTracker:
     baseline: dict[str, int] | None = None
     stale: list[str] = field(default_factory=list)
     announced: list[str] = field(default_factory=list)
+    probed_phases: list[str] = field(default_factory=list)
+    last_probe_at: float = 0.0
     probes: int = 0
 
     def elapsed_fraction(self, left: float | None) -> float | None:
@@ -191,6 +194,27 @@ class StageTracker:
         deliverable from the stub the task shipped with it.
         """
         return phase in ("build", "write", "verify", "final") and bool(self.deliverables)
+
+    def should_probe(
+        self, phase: str, min_sec: float = 30.0, now: float | None = None
+    ) -> bool:
+        """Whether to probe now.
+
+        Every phase is probed when it is first announced; the repeating final
+        phase re-probes at most every `min_sec`, so a run cannot turn into a
+        filesystem poll.
+        """
+        if not self.needs_probe(phase):
+            return False
+        moment = time.monotonic() if now is None else now
+        if phase not in self.probed_phases:
+            self.probed_phases.append(phase)
+            self.last_probe_at = moment
+            return True
+        if self.last_probe_at and moment - self.last_probe_at < min_sec:
+            return False
+        self.last_probe_at = moment
+        return True
 
 
 def probe_command(paths: list[str]) -> str:

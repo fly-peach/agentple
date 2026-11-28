@@ -37,6 +37,11 @@ MAX_OUTPUT_TOKENS: int = _int("MAX_OUTPUT_TOKENS", 32000)
 # Per-request timeout. A stalled request must not eat the task budget: the
 # request is abandoned and retried instead (codex: responses_retry.rs).
 REQUEST_TIMEOUT: float = _float("REQUEST_TIMEOUT", 300.0)
+# Wall-clock deadline for one request including every retry, so a retrying
+# request cannot eat the budget either.
+MODEL_REQUEST_TIMEOUT: float = _float("MODEL_REQUEST_TIMEOUT", 600.0)
+MODEL_CONNECT_TIMEOUT: float = _float("MODEL_CONNECT_TIMEOUT", 10.0)
+MODEL_WRITE_TIMEOUT: float = _float("MODEL_WRITE_TIMEOUT", 60.0)
 MODEL_MAX_ATTEMPTS: int = _int("MODEL_MAX_ATTEMPTS", 5)
 MODEL_RETRY_DELAY: float = _float("MODEL_RETRY_DELAY", 2.0)
 MODEL_RETRY_MAX_DELAY: float = _float("MODEL_RETRY_MAX_DELAY", 30.0)
@@ -68,6 +73,8 @@ STAGE_BUILD_AT: float = _float("STAGE_BUILD_AT", 0.15)
 STAGE_WRITE_AT: float = _float("STAGE_WRITE_AT", 0.50)
 STAGE_VERIFY_AT: float = _float("STAGE_VERIFY_AT", 0.75)
 STAGE_FINAL_AT: float = _float("STAGE_FINAL_AT", 0.90)
+# While the final phase repeats, re-probe the deliverables at most this often.
+PROBE_MIN_SEC: float = _float("PROBE_MIN_SEC", 30.0)
 
 # --- context compaction (codex: core/src/compact.rs) ---------------------
 COMPACT_AT: float = _float("COMPACT_AT", 0.72)

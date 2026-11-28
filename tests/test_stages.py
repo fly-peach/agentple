@@ -92,6 +92,20 @@ class PhaseTest(unittest.TestCase):
         self.assertTrue(tracker.needs_probe("build"))
         self.assertFalse(tracker.needs_probe("survey"))
 
+    def test_each_phase_is_probed_when_first_announced(self):
+        tracker = self.tracker()
+        tracker.deliverables = ["/a/out.zip"]
+        self.assertTrue(tracker.should_probe("build", 30.0, now=100.0))
+        self.assertTrue(tracker.should_probe("write", 30.0, now=101.0))
+        self.assertTrue(tracker.should_probe("verify", 30.0, now=102.0))
+
+    def test_repeated_final_phase_is_throttled(self):
+        tracker = self.tracker()
+        tracker.deliverables = ["/a/out.zip"]
+        self.assertTrue(tracker.should_probe("final", 30.0, now=100.0))
+        self.assertFalse(tracker.should_probe("final", 30.0, now=110.0))
+        self.assertTrue(tracker.should_probe("final", 30.0, now=131.0))
+
 
 class ProbeTest(unittest.TestCase):
     def test_command_quotes_paths(self):

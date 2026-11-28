@@ -38,13 +38,29 @@ class BudgetTest(unittest.TestCase):
 
 
 class ModelSettingsTest(unittest.TestCase):
-    def test_settings_carry_tokens_and_timeout(self):
+    def test_settings_carry_tokens_and_timeouts(self):
         settings = lifecycle._model_settings()
         self.assertEqual(settings["max_tokens"], config.MAX_OUTPUT_TOKENS)
         self.assertEqual(settings["timeout"], config.REQUEST_TIMEOUT)
+        self.assertEqual(settings["request_timeout"], config.MODEL_REQUEST_TIMEOUT)
 
     def test_no_reasoning_effort_unless_configured(self):
         self.assertNotIn("extra_body", lifecycle._model_settings())
+
+
+class HttpTimeoutTest(unittest.TestCase):
+    def test_http_client_timeout_covers_a_stalled_read(self):
+        timeout = provider.http_timeout()
+        self.assertEqual(timeout.read, config.REQUEST_TIMEOUT)
+        self.assertEqual(timeout.connect, config.MODEL_CONNECT_TIMEOUT)
+
+    def test_model_build_uses_an_explicit_http_client(self):
+        patched = mock.patch.object(config, "BASE_URL", "http://localhost:4000/v1")
+        patched.start()
+        self.addCleanup(patched.stop)
+        model = provider.build_model()
+        client = model.client
+        self.assertEqual(client.timeout.read, config.REQUEST_TIMEOUT)
 
 
 class CapabilityTest(unittest.TestCase):
