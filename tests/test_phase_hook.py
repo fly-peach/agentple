@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import json
 import unittest
 
 from pydantic_ai.messages import ModelRequest, UserPromptPart
@@ -66,6 +67,31 @@ class PhaseHookTest(unittest.TestCase):
         second = last_note(self.hook(4.0))
         self.assertIn("[phase final]", first)
         self.assertIn("[phase final]", second)
+
+    def test_self_check_runs_at_the_probe_cadence(self):
+        # The repeating final phase re-probes every PROBE_MIN_SEC, not every
+        # request: each self-check executes the model's script, so it must not
+        # run once per turn.
+        runs = {"checks": 0}
+        runtime = self.runtime
+
+        async def counting_exec(command, timeout_sec=120):
+            if "agentple_check.py" in command:
+                runs["checks"] += 1
+                return {
+                    "exit_code": 0,
+                    "output": json.dumps(
+                        {"path": "/filesystem/out.doc", "verdict": "ok"}
+                    ),
+                }
+            return {"exit_code": 0, "output": "120 /filesystem/out.doc\n"}
+
+        runtime.session.exec = counting_exec
+        first = last_note(self.hook(5.0))
+        self.hook(4.5)
+        self.assertEqual(runs["checks"], 1)
+        self.assertIn("Self-check", first)
+        self.assertIn("out.doc: ok", first)
 
     def test_survey_phase_is_announced_once(self):
         first = last_note(self.hook(99.0))

@@ -162,10 +162,13 @@ class ContextManager(AbstractCapability[Any]):
         phase = tracker.phase(left, cfg)
         if not tracker.should_announce(phase):
             return ""
+        checklist = getattr(ctx.deps, "checklist", None)
         if tracker.should_probe(phase, getattr(cfg, "PROBE_MIN_SEC", 30.0)):
             await stages.probe(ctx.deps.session, tracker, timeout_sec=30)
-        checklist = getattr(ctx.deps, "checklist", None)
-        checks = await self._self_check(ctx, phase, tracker, cfg)
+            checks = await self._self_check(ctx, phase, tracker, cfg)
+            tracker.check_lines = checks
+        else:
+            checks = list(tracker.check_lines)
         note = stages.build_note(phase, left, tracker, checklist, checks)
         if note:
             await obs.record_and_send(

@@ -149,6 +149,7 @@ class StageTracker:
     probed_phases: list[str] = field(default_factory=list)
     last_probe_at: float = 0.0
     probes: int = 0
+    check_lines: list[str] = field(default_factory=list)
 
     def elapsed_fraction(self, left: float | None) -> float | None:
         """Fraction of the task budget already spent, or None when unknown."""
