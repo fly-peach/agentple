@@ -39,3 +39,6 @@ MAX_TASK_SEC: float | None = _float("MAX_TASK_SEC", 0.0) or None
 # Optional reasoning effort (sent as a request-body field only when set, to avoid
 # provider-specific 400s on endpoints that do not accept it).
 REASONING_EFFORT: str = os.environ.get("REASONING_EFFORT", "").strip()
+
+# Context window advertised to pydantic-ai so the model profile is accurate.
+CONTEXT_WINDOW: int = _int("CONTEXT_WINDOW", 131072)

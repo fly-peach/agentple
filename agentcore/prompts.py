@@ -15,12 +15,16 @@ Operating discipline:
 requires.
 2. Inspect the working files before acting (ls -la, file, cat, unzip -l). Read the relevant records; \
 never guess a value.
-3. Compute with code, never by hand, and verify units and numbers.
-4. Work in small, verified steps: prefer several quick, certain commands over one risky long one.
-5. Write each deliverable to the exact path the task requires as early as you can, then re-open it \
+3. Engineering drawings, rendered sheets, scans and screenshots are usually raster images \
+(PNG/JPG). Call view_image(path) to read them visually — zoom into the relevant area by cropping \
+with bash (e.g. Python PIL or ImageMagick) and calling view_image on the crop — instead of guessing \
+dimensions, labels or legends.
+4. Compute with code, never by hand, and verify units and numbers.
+5. Work in small, verified steps: prefer several quick, certain commands over one risky long one.
+6. Write each deliverable to the exact path the task requires as early as you can, then re-open it \
 to check it, and refine.
-6. Call set_summary(...) whenever you write a deliverable or establish a key result, so progress \
+7. Call set_summary(...) whenever you write a deliverable or establish a key result, so progress \
 survives a timeout.
-7. Watch the "[... min left]" notes. Before time runs out, stop calling tools and give a concise \
+8. Watch the "[... min left]" notes. Before time runs out, stop calling tools and give a concise \
 final summary naming every deliverable and its absolute path.
 """

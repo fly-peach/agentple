@@ -13,9 +13,11 @@ serve.py            # taskbridge.run(solve) entry point
 taskbridge.py       # official PLE serve-protocol plumbing (vendored)
 agentcore/
   lifecycle.py      # builds the agent, runs it under a deadline, reports usage
-  provider.py       # MODEL_* env -> OpenAI-compatible model (works for all models)
+  provider.py       # MODEL_* env -> OpenAI-compatible model; enables image input
   prompts.py        # engineering system prompt
-  tools.py          # bash / read_file / write_file / edit_file / set_summary / update_plan
+  tools.py          # bash / read_file / view_image / write_file / edit_file /
+                    #   set_summary / update_plan
+  imaging.py        # downscale/re-encode images before view_image sends them
   mcp.py            # task MCP servers as mcp_list_servers / mcp_list_tools / mcp_call
   config.py         # env settings
 submission.yaml     # name / model_api / install / serve / env
@@ -30,6 +32,10 @@ requirements.txt    # pinned deps
 - **One model path**: all sponsored models and the local token-plan model are
   reached through the OpenAI-compatible endpoint in `MODEL_BASE_URL`, so
   switching `model_api` needs no code change.
+- **Multimodal**: `view_image` reads a raster drawing/sheet/scan from the task
+  container and attaches it to the model (via `BinaryContent`); the model profile
+  advertises image input so the image is not silently dropped. Pillow downscales
+  and re-encodes large sheets.
 - **Deadline-aware**: tools clamp command timeouts to the remaining budget and
   append "[N min left]" notes; `set_summary` preserves progress if the run is
   cut off; the run is wrapped in a timeout just before the task deadline.
@@ -38,7 +44,12 @@ requirements.txt    # pinned deps
 
 ## Local run
 
+Local kit/eval runs need the Docker build proxy disabled (otherwise the build
+container gets an unreachable proxy from `~/.docker/config.json`):
+
 ```bash
+export DOCKER_CONFIG=/home/wt197/.docker-noproxy    # an empty dir
+
 # from the competition kit checkout (google-research/ple):
 uv run python -m kit check ~/agentple --env-file local.env
 

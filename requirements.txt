@@ -2,3 +2,4 @@
 # Installed at image build time under /opt/harness/venv (see submission.yaml).
 pydantic-ai==2.76.0
 websockets==15.0.1
+pillow>=11

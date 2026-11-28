@@ -2,7 +2,8 @@
 
 These mirror the codex tool surface mapped onto the PLE protocol: bash (exec),
 read_file, write_file, edit_file (exact replacement, apply_patch semantics),
-plus a small plan tool and a progress-summary tool.
+view_image (multimodal drawing/screenshot reading), plus a small plan tool and a
+progress-summary tool.
 """
 
 from __future__ import annotations
@@ -10,9 +11,11 @@ from __future__ import annotations
 from typing import Any
 
 import taskbridge
+from pydantic_ai import BinaryContent, ToolReturn
 from pydantic_ai.tools import Tool
 
 from . import config
+from .imaging import prepare_image
 
 
 def _clip(text: str, limit: int) -> str:
@@ -76,10 +79,34 @@ class ToolKit:
             text = data.decode("utf-8")
         except UnicodeDecodeError:
             return (
-                f"{path} is binary ({len(data)} bytes); inspect it with bash"
-                " (e.g. file, pdfplumber, openpyxl, ifcopenshell)."
+                f"{path} is binary ({len(data)} bytes); if it is an image, call view_image(path);"
+                " otherwise inspect it with bash (pdfplumber, openpyxl, ifcopenshell)."
             )
         return _clip(text, self.cfg.TOOL_OUTPUT_CHARS)
+
+    async def view_image(self, path: str) -> ToolReturn | str:
+        """Show a raster image (drawing, rendered sheet, scan, screenshot) to you visually.
+
+        Use this to read engineering drawings or charts that are PNG/JPG images: it
+        attaches the picture so you can read dimensions, callouts and legends directly.
+        """
+        try:
+            data = await self.session.read_file(path)
+        except taskbridge.Cancelled:
+            raise
+        except taskbridge.TaskError as exc:
+            return f"error: {exc}"
+        try:
+            payload, media_type, note = prepare_image(data)
+        except ValueError as exc:
+            return f"error: {path}: {exc}"
+        summary = f"{path}: {len(payload)} bytes {media_type}"
+        if note:
+            summary += f" ({note})"
+        return ToolReturn(
+            return_value=summary,
+            content=[BinaryContent(data=payload, media_type=media_type)],
+        )
 
     async def write_file(self, path: str, content: str, append: bool = False) -> str:
         """Create or overwrite a file in the task container; parent folders are created automatically."""
@@ -132,6 +159,7 @@ def build_tools(session: taskbridge.Session, cfg: Any) -> list[Tool]:
     tools = [
         Tool(kit.bash, name="bash", description=kit.bash.__doc__),
         Tool(kit.read_file, name="read_file", description=kit.read_file.__doc__),
+        Tool(kit.view_image, name="view_image", description=kit.view_image.__doc__),
         Tool(kit.write_file, name="write_file", description=kit.write_file.__doc__),
         Tool(kit.edit_file, name="edit_file", description=kit.edit_file.__doc__),
         Tool(kit.set_summary, name="set_summary", description=kit.set_summary.__doc__),
