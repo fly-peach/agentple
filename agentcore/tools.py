@@ -3,7 +3,8 @@
 These mirror the codex tool surface mapped onto the PLE protocol: bash (exec),
 read_file, write_file, edit_file (exact replacement, apply_patch semantics),
 view_image (multimodal drawing/screenshot reading), plus a small plan tool and a
-progress-summary tool.
+progress-summary tool. read_file transparently returns an image as an image, so
+a raster drawing is never silently reduced to "binary file" text.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from pydantic_ai import BinaryContent, ToolReturn
 from pydantic_ai.tools import Tool
 
 from . import config
-from .imaging import prepare_image
+from .imaging import _magic_media, prepare_image
 
 
 def _clip(text: str, limit: int) -> str:
@@ -52,6 +53,19 @@ class ToolKit:
             return text
         return f"{text}\n[{int(left // 60)} min left]"
 
+    def _image_return(self, path: str, data: bytes) -> ToolReturn | str:
+        try:
+            payload, media_type, note = prepare_image(data)
+        except ValueError as exc:
+            return f"error: {path}: {exc}"
+        summary = f"{path}: image, {len(payload)} bytes {media_type}"
+        if note:
+            summary += f" ({note})"
+        return ToolReturn(
+            return_value=summary,
+            content=[BinaryContent(data=payload, media_type=media_type)],
+        )
+
     async def bash(self, command: str, timeout_sec: int = 120) -> str:
         """Run a bash command inside the task container and return its exit code and output."""
         timeout = self._clamp(timeout_sec)
@@ -67,20 +81,22 @@ class ToolKit:
         output = result.get("output") or ""
         return self._note(_clip(head + "\n" + output, self.cfg.TOOL_OUTPUT_CHARS))
 
-    async def read_file(self, path: str) -> str:
-        """Read a text file from the task container and return its contents."""
+    async def read_file(self, path: str) -> ToolReturn | str:
+        """Read a file from the task container. A raster image is returned as a picture you can see."""
         try:
             data = await self.session.read_file(path)
         except taskbridge.Cancelled:
             raise
         except taskbridge.TaskError as exc:
             return f"error: {exc}"
+        if _magic_media(data):
+            return self._image_return(path, data)
         try:
             text = data.decode("utf-8")
         except UnicodeDecodeError:
             return (
-                f"{path} is binary ({len(data)} bytes); if it is an image, call view_image(path);"
-                " otherwise inspect it with bash (pdfplumber, openpyxl, ifcopenshell)."
+                f"{path} is binary ({len(data)} bytes) and not a recognised image; inspect it with"
+                " bash (pdfplumber, openpyxl, ifcopenshell) or convert it to PNG and call view_image."
             )
         return _clip(text, self.cfg.TOOL_OUTPUT_CHARS)
 
@@ -96,17 +112,7 @@ class ToolKit:
             raise
         except taskbridge.TaskError as exc:
             return f"error: {exc}"
-        try:
-            payload, media_type, note = prepare_image(data)
-        except ValueError as exc:
-            return f"error: {path}: {exc}"
-        summary = f"{path}: {len(payload)} bytes {media_type}"
-        if note:
-            summary += f" ({note})"
-        return ToolReturn(
-            return_value=summary,
-            content=[BinaryContent(data=payload, media_type=media_type)],
-        )
+        return self._image_return(path, data)
 
     async def write_file(self, path: str, content: str, append: bool = False) -> str:
         """Create or overwrite a file in the task container; parent folders are created automatically."""
