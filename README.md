@@ -79,6 +79,8 @@ defaults suit a six-hour task:
 | Key | Default | Meaning |
 |---|---|---|
 | `MAX_OUTPUT_TOKENS` | 32000 | Max tokens per model response |
+| `REQUEST_TIMEOUT` | 300 | Seconds before a stalled model request is abandoned and retried |
+| `MODEL_MAX_ATTEMPTS` | 5 | Attempts for a transient model error |
 | `WRAP_UP_SEC` | 180 | Seconds reserved before the deadline for the final answer |
 | `TOOL_OUTPUT_CHARS` | 20000 | Character budget per tool result |
 | `MAX_CONCURRENCY` | 8 | Concurrent action frames (PLE limit) |

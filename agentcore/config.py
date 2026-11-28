@@ -34,6 +34,12 @@ BASE_URL: str = (
 API_KEY: str = os.environ.get("MODEL_API_KEY") or os.environ.get("OPENAI_API_KEY") or ""
 
 MAX_OUTPUT_TOKENS: int = _int("MAX_OUTPUT_TOKENS", 32000)
+# Per-request timeout. A stalled request must not eat the task budget: the
+# request is abandoned and retried instead (codex: responses_retry.rs).
+REQUEST_TIMEOUT: float = _float("REQUEST_TIMEOUT", 300.0)
+MODEL_MAX_ATTEMPTS: int = _int("MODEL_MAX_ATTEMPTS", 5)
+MODEL_RETRY_DELAY: float = _float("MODEL_RETRY_DELAY", 2.0)
+MODEL_RETRY_MAX_DELAY: float = _float("MODEL_RETRY_MAX_DELAY", 30.0)
 # Sent as a request-body field only when set, to avoid provider-specific 400s.
 REASONING_EFFORT: str = os.environ.get("REASONING_EFFORT", "").strip()
 # Advertised to pydantic-ai so the model profile (and context math) is accurate.

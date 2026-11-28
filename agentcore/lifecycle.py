@@ -16,6 +16,7 @@ import logging
 
 import taskbridge
 from pydantic_ai import Agent
+from pydantic_ai.capabilities import RetryOnModelErrors
 from pydantic_ai.usage import UsageLimits
 
 from . import config, provider, tools
@@ -41,6 +42,8 @@ _EXPIRED = (
 def _model_settings() -> dict:
     """Model settings, omitting provider-specific fields unless configured."""
     settings: dict = {"max_tokens": config.MAX_OUTPUT_TOKENS}
+    if config.REQUEST_TIMEOUT > 0:
+        settings["timeout"] = config.REQUEST_TIMEOUT
     if config.REASONING_EFFORT:
         settings["extra_body"] = {"reasoning_effort": config.REASONING_EFFORT}
     return settings
@@ -77,6 +80,23 @@ def _agent_budget(left: float | None) -> float | None:
     return max(5.0, left)
 
 
+def build_capabilities() -> list:
+    """Builds the capabilities every run gets.
+
+    `ContextManager` compacts history and reminds the model of its budget;
+    `RetryOnModelErrors` retries transient model failures (rate limits, 5xx,
+    dropped connections) with backoff instead of failing the task.
+    """
+    return [
+        ContextManager(),
+        RetryOnModelErrors(
+            max_attempts=config.MODEL_MAX_ATTEMPTS,
+            initial_delay=config.MODEL_RETRY_DELAY,
+            max_delay=config.MODEL_RETRY_MAX_DELAY,
+        ),
+    ]
+
+
 def build_agent(runtime: ToolRuntime) -> Agent:
     """Builds the agent for one task session."""
     return Agent(
@@ -84,7 +104,7 @@ def build_agent(runtime: ToolRuntime) -> Agent:
         system_prompt=prompt_text.system_prompt(runtime.workdir),
         deps_type=ToolRuntime,
         tools=tools.build_tools(runtime),
-        capabilities=[ContextManager()],
+        capabilities=build_capabilities(),
         retries=2,
         max_concurrency=config.MAX_CONCURRENCY,
     )
