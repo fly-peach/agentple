@@ -1,7 +1,10 @@
 """Runtime configuration, read from the evaluator's environment.
 
 The evaluator injects the same variable names for every sponsored model, so the
-harness never hard-codes a provider or a key.
+harness never hard-codes a provider or a key. Every knob below has a default
+that is safe for the six-hour PLE budget; nothing here is required to run.
+
+Sibling of codex: `codex-rs/core/src/config` (the subset this harness needs).
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ def _float(name: str, default: float) -> float:
         return default
 
 
+# --- model ---------------------------------------------------------------
 MODEL_NAME: str = os.environ.get("MODEL_NAME") or os.environ.get("MODEL_API") or "unknown"
 BASE_URL: str = (
     os.environ.get("MODEL_BASE_URL") or os.environ.get("OPENAI_BASE_URL") or ""
@@ -30,15 +34,41 @@ BASE_URL: str = (
 API_KEY: str = os.environ.get("MODEL_API_KEY") or os.environ.get("OPENAI_API_KEY") or ""
 
 MAX_OUTPUT_TOKENS: int = _int("MAX_OUTPUT_TOKENS", 32000)
-WRAP_UP_SEC: float = _float("WRAP_UP_SEC", 180.0)
-TOOL_OUTPUT_CHARS: int = _int("TOOL_OUTPUT_CHARS", 20000)
-
-# Optional self-imposed cap for fast local iteration; None means use the task limit.
-MAX_TASK_SEC: float | None = _float("MAX_TASK_SEC", 0.0) or None
-
-# Optional reasoning effort (sent as a request-body field only when set, to avoid
-# provider-specific 400s on endpoints that do not accept it).
+# Sent as a request-body field only when set, to avoid provider-specific 400s.
 REASONING_EFFORT: str = os.environ.get("REASONING_EFFORT", "").strip()
-
-# Context window advertised to pydantic-ai so the model profile is accurate.
+# Advertised to pydantic-ai so the model profile (and context math) is accurate.
 CONTEXT_WINDOW: int = _int("CONTEXT_WINDOW", 131072)
+
+# --- run budget ----------------------------------------------------------
+WRAP_UP_SEC: float = _float("WRAP_UP_SEC", 180.0)
+# Optional self-imposed cap for fast local iteration; None uses the task limit.
+MAX_TASK_SEC: float | None = _float("MAX_TASK_SEC", 0.0) or None
+# Model-request cap. pydantic-ai defaults this to 50, which a six-hour task blows
+# through; the wall-clock deadline is the real budget (codex has no request cap).
+MAX_MODEL_REQUESTS: int | None = _int("MAX_MODEL_REQUESTS", 0) or None
+# PLE allows at most 8 concurrent action frames.
+MAX_CONCURRENCY: int = _int("MAX_CONCURRENCY", 8)
+
+# --- tool behaviour ------------------------------------------------------
+TOOL_OUTPUT_CHARS: int = _int("TOOL_OUTPUT_CHARS", 20000)
+BASH_MAX_SEC: int = _int("BASH_MAX_SEC", 600)
+MAX_READ_BYTES: int = _int("MAX_READ_BYTES", 8 * 1024 * 1024)
+IMAGE_MAX_SIDE: int = _int("IMAGE_MAX_SIDE", 1568)
+IMAGE_MAX_BYTES: int = _int("IMAGE_MAX_BYTES", 6_000_000)
+
+# --- context compaction (codex: core/src/compact.rs) ---------------------
+COMPACT_AT: float = _float("COMPACT_AT", 0.72)
+COMPACT_HARD_AT: float = _float("COMPACT_HARD_AT", 0.88)
+COMPACT_KEEP_TURNS: int = _int("COMPACT_KEEP_TURNS", 6)
+COMPACT_TAIL_TURNS: int = _int("COMPACT_TAIL_TURNS", 2)
+COMPACT_TOOL_CHARS: int = _int("COMPACT_TOOL_CHARS", 1500)
+COMPACT_ARGS_CHARS: int = _int("COMPACT_ARGS_CHARS", 400)
+COMPACT_MIN_STEPS: int = _int("COMPACT_MIN_STEPS", 5)
+COMPACT_MAX_TIMES: int = _int("COMPACT_MAX_TIMES", 6)
+COMPACT_MODEL_TIMEOUT: float = _float("COMPACT_MODEL_TIMEOUT", 90.0)
+COMPACT_MIN_TIME_LEFT: float = _float("COMPACT_MIN_TIME_LEFT", 240.0)
+COMPACTION_INPUT_CHARS: int = _int("COMPACTION_INPUT_CHARS", 60000)
+COMPACT_SUMMARY_TOKENS: int = _int("COMPACT_SUMMARY_TOKENS", 4000)
+
+# --- observability -------------------------------------------------------
+LOG_LEVEL: str = os.environ.get("LOG_LEVEL", "INFO").upper()

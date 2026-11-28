@@ -1,0 +1,221 @@
+"""The capability that keeps the run alive: history compaction and budget notes.
+
+Two stages, as in codex:
+
+1. **Deterministic trim** (`context/history.py`) — always safe, never calls a
+   model, squeezes everything before the recent turns.
+2. **Model summary** (`core/src/compact.rs`) — only near the hard threshold and
+   only with enough wall-clock budget left: the trimmed transcript is summarised
+   by the same model and history is rebuilt as *task instruction + summary +
+   recent turns*.
+
+Nothing here may drop the task instruction: a PLE task that forgets its own
+statement cannot recover, unlike a coding session.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, replace
+from typing import Any
+
+from pydantic_ai import Agent, RunContext, UsageLimits
+from pydantic_ai.capabilities import AbstractCapability
+from pydantic_ai.messages import ModelRequest, UserPromptPart
+
+from .. import config, usage as usage_mod
+from ..prompts import instructions
+from . import budget as budget_mod
+from . import estimate, history
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class CompactionState:
+    """Per-run counters, so compaction cannot thrash."""
+
+    steps: int = 0
+    last_step: int = -10_000
+    trims: int = 0
+    summaries: int = 0
+
+
+def fresh_history(runtime: Any) -> list[Any]:
+    """Builds a fresh context window: the task statement plus the carried summary.
+
+    Codex starts a new window empty; a PLE task cannot, because the instruction
+    itself lives in the history being dropped.
+    """
+    summary = (runtime.notes.pop("reset_summary", "") or "").strip()
+    content = runtime.instruction.strip()
+    if summary:
+        content += "\n\nProgress carried into this window:\n" + summary
+    return [ModelRequest(parts=[UserPromptPart(content=content)])]
+
+
+@dataclass
+class ContextManager(AbstractCapability[Any]):
+    """Compacts history and injects the time/context reminder.
+
+    Reads its session and counters from `ctx.deps` (the `ToolRuntime`), so one
+    instance can serve a whole run without holding state of its own.
+    """
+
+    # --- hooks -----------------------------------------------------------
+
+    async def before_model_request(
+        self, ctx: RunContext[Any], request_context: Any
+    ) -> Any:
+        """Trims/summarises history when needed, then adds the budget note."""
+        state = getattr(ctx.deps, "compaction", None) or CompactionState()
+        state.steps += 1
+        step = state.steps
+
+        notes = getattr(ctx.deps, "notes", {})
+        if notes.pop("reset_requested", False):
+            fresh = fresh_history(ctx.deps)
+            ctx.messages[:] = fresh
+            request_context.messages = list(fresh)
+            used = 0.0
+            logger.info("new context window at step %d", step)
+        else:
+            used = self._used_fraction(ctx)
+            trimmed = await self._maybe_compact(ctx, state, step, used)
+            if trimmed is not None:
+                ctx.messages[:] = trimmed
+                request_context.messages = list(trimmed)
+
+        request_context.messages = budget_mod.attach_budget(
+            list(request_context.messages), ctx.remaining_time(), used, step
+        )
+        return request_context
+
+    async def after_model_request(
+        self, ctx: RunContext[Any], *, request_context: Any, response: Any
+    ) -> Any:
+        """Reports each response's usage to the evaluator."""
+        session = getattr(ctx.deps, "session", None)
+        if session is not None:
+            await usage_mod.report_response(session, response)
+        return response
+
+    # --- internals -------------------------------------------------------
+
+    @staticmethod
+    def _used_fraction(ctx: RunContext[Any]) -> float:
+        """Context fraction in use: the provider's count, else an estimate."""
+        fraction = ctx.context_window_used
+        if fraction is not None:
+            return min(1.0, max(0.0, fraction))
+        window = getattr(ctx.model, "context_window", None) or config.CONTEXT_WINDOW
+        estimated = estimate.window_fraction(ctx.messages, window)
+        return min(1.0, max(0.0, estimated or 0.0))
+
+    def _due(self, ctx: RunContext[Any], state: CompactionState, step: int, used: float) -> bool:
+        """Whether compaction should run on this step."""
+        if used < config.COMPACT_AT:
+            return False
+        if state.trims >= config.COMPACT_MAX_TIMES:
+            return False
+        if step - state.last_step < config.COMPACT_MIN_STEPS:
+            return False
+        left = ctx.remaining_time()
+        return left is None or left >= config.COMPACT_MIN_TIME_LEFT
+
+    async def _maybe_compact(
+        self,
+        ctx: RunContext[Any],
+        state: CompactionState,
+        step: int,
+        used: float,
+    ) -> list[Any] | None:
+        """Returns the rewritten history, or None when nothing changed."""
+        if not self._due(ctx, state, step, used):
+            return None
+
+        messages = list(ctx.messages)
+        trimmed, changed = history.trim_history(
+            messages,
+            keep_turns=config.COMPACT_KEEP_TURNS,
+            tool_chars=config.COMPACT_TOOL_CHARS,
+            args_chars=config.COMPACT_ARGS_CHARS,
+        )
+        state.last_step = step
+        if changed:
+            state.trims += 1
+            logger.info(
+                "compaction trim: %d -> %d messages, %.0f%% of context used, step %d",
+                len(messages),
+                len(trimmed),
+                used * 100,
+                step,
+            )
+
+        if used < config.COMPACT_HARD_AT:
+            return trimmed if changed else None
+
+        summary = await self._summarise(ctx, trimmed)
+        if not summary:
+            return trimmed if changed else None
+        state.summaries += 1
+        rebuilt = self._rebuild(trimmed, summary)
+        logger.info(
+            "compaction summary: %d -> %d messages, step %d",
+            len(messages),
+            len(rebuilt),
+            step,
+        )
+        return rebuilt
+
+    async def _summarise(self, ctx: RunContext[Any], messages: list[Any]) -> str:
+        """Summarises the trimmed transcript with the running model."""
+        transcript = history.transcript(
+            messages,
+            tool_chars=config.COMPACT_TOOL_CHARS,
+            args_chars=config.COMPACT_ARGS_CHARS,
+            limit=config.COMPACTION_INPUT_CHARS,
+        )
+        prompt = transcript
+        agent = Agent(ctx.model, instructions=instructions.COMPACTION, retries=0)
+        try:
+            result = await agent.run(
+                prompt,
+                model_settings={"max_tokens": config.COMPACT_SUMMARY_TOKENS},
+                usage_limits=UsageLimits(request_limit=2),
+                timeout=config.COMPACT_MODEL_TIMEOUT,
+            )
+        except Exception as exc:  # noqa: BLE001 - fall back to the deterministic trim
+            logger.warning("compaction summary failed: %s: %s", type(exc).__name__, exc)
+            return ""
+        session = getattr(ctx.deps, "session", None)
+        if session is not None:
+            try:
+                run_usage = result.usage
+            except Exception:  # noqa: BLE001
+                run_usage = None
+            if run_usage is not None:
+                await usage_mod.report_counts(
+                    session,
+                    input_tokens=getattr(run_usage, "input_tokens", 0),
+                    output_tokens=getattr(run_usage, "output_tokens", 0),
+                    cache_read_tokens=getattr(run_usage, "cache_read_tokens", 0),
+                )
+        return (getattr(result, "output", "") or "").strip()
+
+    @staticmethod
+    def _rebuild(messages: list[Any], summary: str) -> list[Any]:
+        """Rebuilds history as instruction + summary + the most recent turns.
+
+        The summary rides inside the first request of the kept tail so the history
+        keeps alternating requests and responses.
+        """
+        head = messages[0]
+        keep = history.tail_start(messages, config.COMPACT_TAIL_TURNS)
+        tail = [message for message in messages[keep:] if message is not head]
+        note = UserPromptPart(content=instructions.summary_message(summary))
+        for index, message in enumerate(tail):
+            if getattr(message, "kind", "") == "request":
+                tail[index] = replace(message, parts=[note, *message.parts])
+                return [head, *tail]
+        return [head, ModelRequest(parts=[note]), *tail]
