@@ -24,6 +24,7 @@ from pydantic_ai import Agent, RunContext, UsageLimits
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.messages import ModelRequest, UserPromptPart
 
+from .. import check as check_mod
 from .. import config, obs, usage as usage_mod
 from ..prompts import instructions
 from . import budget as budget_mod
@@ -164,7 +165,8 @@ class ContextManager(AbstractCapability[Any]):
         if tracker.should_probe(phase, getattr(cfg, "PROBE_MIN_SEC", 30.0)):
             await stages.probe(ctx.deps.session, tracker, timeout_sec=30)
         checklist = getattr(ctx.deps, "checklist", None)
-        note = stages.build_note(phase, left, tracker, checklist)
+        checks = await self._self_check(ctx, phase, tracker, cfg)
+        note = stages.build_note(phase, left, tracker, checklist, checks)
         if note:
             await obs.record_and_send(
                 getattr(ctx.deps, "session", None),
@@ -244,6 +246,38 @@ class ContextManager(AbstractCapability[Any]):
             step,
         )
         return rebuilt
+
+    async def _self_check(
+        self, ctx: RunContext[Any], phase: str, tracker: Any, cfg: Any
+    ) -> list[str]:
+        """Inspects the deliverables already on disk at the verify and final phases.
+
+        This is what turns a broken deliverable into a line the model can act on:
+        the harness runs a script deliverable the way the grader will and quotes
+        the failure, instead of leaving the model to trust its own summary.
+        """
+        if phase not in ("verify", "final") or not tracker.present:
+            return []
+        paths = tracker.present[: int(getattr(cfg, "CHECK_MAX_PATHS", 4))]
+        results, failure = await check_mod.run(
+            ctx.deps.session,
+            ctx.deps,
+            paths,
+            run_python=bool(getattr(cfg, "CHECK_RUN_PY", True)),
+            timeout_sec=int(getattr(cfg, "CHECK_TIMEOUT", 90)),
+        )
+        if failure:
+            return [failure]
+        lines = check_mod.verdict_lines(results)
+        broken = check_mod.failures(results)
+        await obs.record_and_send(
+            getattr(ctx.deps, "session", None),
+            "selfcheck",
+            checked=len(results),
+            broken=[str(item.get("path")) for item in broken],
+            verdicts=lines,
+        )
+        return lines
 
     async def _summarise(self, ctx: RunContext[Any], messages: list[Any]) -> str:
         """Summarises the trimmed transcript with the running model."""

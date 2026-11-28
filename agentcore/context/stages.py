@@ -280,6 +280,7 @@ def build_note(
     left: float | None,
     tracker: StageTracker,
     checklist: list[str] | None = None,
+    checks: list[str] | None = None,
 ) -> str:
     """Renders the phase directive appended to the request."""
     directive = _DIRECTIVE.get(phase, "")
@@ -300,6 +301,9 @@ def build_note(
         lines.append(
             "Write the missing file(s) first, then verify what is already there."
         )
+    if checks:
+        lines.append("Self-check (the harness inspected and, for scripts, ran them):")
+        lines.extend(checks)
     if phase in ("verify", "final") and checklist:
         lines.append("Requirements you recorded (answer every line):")
         for index, item in enumerate(checklist[:20], start=1):

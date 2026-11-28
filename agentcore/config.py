@@ -75,6 +75,11 @@ STAGE_VERIFY_AT: float = _float("STAGE_VERIFY_AT", 0.75)
 STAGE_FINAL_AT: float = _float("STAGE_FINAL_AT", 0.90)
 # While the final phase repeats, re-probe the deliverables at most this often.
 PROBE_MIN_SEC: float = _float("PROBE_MIN_SEC", 30.0)
+# Self-check at the verify phase: inspect each deliverable, and run a script one
+# in a scratch directory the way the grader will.
+CHECK_RUN_PY: bool = os.environ.get("CHECK_RUN_PY", "1").strip() not in ("", "0", "false")
+CHECK_TIMEOUT: int = _int("CHECK_TIMEOUT", 90)
+CHECK_MAX_PATHS: int = _int("CHECK_MAX_PATHS", 4)
 
 # --- context compaction (codex: core/src/compact.rs) ---------------------
 COMPACT_AT: float = _float("COMPACT_AT", 0.72)

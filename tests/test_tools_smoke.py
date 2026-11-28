@@ -190,19 +190,58 @@ class ChecklistAndVerifyTest(unittest.TestCase):
         self.assertTrue(result.startswith("error:"))
         self.assertEqual(runtime.checklist, [])
 
-    def test_verify_installs_the_inspector_and_reports(self):
-        runtime = make_runtime(FakeSession(files={"/out.zip": b"PK\x05\x06" + b"0" * 18}))
-        result = run(verify.verify_deliverable(make_ctx(runtime), ["/out.zip"]))
-        self.assertIn("ok", result)
+    def test_verify_reports_a_failing_script(self):
+        import json as jsonlib
+
+        runtime = make_runtime(FakeSession(files={"/out.py": b"print(1)"}))
+        commands: list[str] = []
+
+        async def fake_exec(command, timeout_sec=120):
+            commands.append(command)
+            return {
+                "exit_code": 0,
+                "output": jsonlib.dumps(
+                    {
+                        "path": "/out.py",
+                        "verdict": "FAILED when run: ModuleNotFoundError: no module named x",
+                    }
+                ),
+            }
+
+        runtime.session.exec = fake_exec
+        result = run(verify.verify_deliverable(make_ctx(runtime), ["/out.py"]))
+        self.assertIn("FAILED when run", result)
         self.assertIn(verify.SCRIPT_PATH, runtime.session.files)
-        self.assertTrue(runtime.notes.get("verify_installed"))
-        self.assertIn("python3 " + verify.SCRIPT_PATH, runtime.session.commands[-1][0])
+        self.assertIn("--run", commands[0])
+
+    def test_verify_can_skip_running_the_script(self):
+        import json as jsonlib
+
+        runtime = make_runtime(FakeSession(files={"/out.py": b"print(1)"}))
+        commands: list[str] = []
+
+        async def fake_exec(command, timeout_sec=120):
+            commands.append(command)
+            return {"exit_code": 0, "output": jsonlib.dumps({"path": "/out.py", "verdict": "ok"})}
+
+        runtime.session.exec = fake_exec
+        run(verify.verify_deliverable(make_ctx(runtime), ["/out.py"], run_python=False))
+        self.assertNotIn("--run", commands[0])
 
     def test_verify_defaults_to_the_instruction_deliverables(self):
+        import json as jsonlib
+
         runtime = make_runtime()
         runtime.stages.deliverables = ["/out.zip"]
+        commands: list[str] = []
+
+        async def fake_exec(command, timeout_sec=120):
+            commands.append(command)
+            return {"exit_code": 0, "output": jsonlib.dumps({"path": "/out.zip", "verdict": "ok"})}
+
+        runtime.session.exec = fake_exec
         run(verify.verify_deliverable(make_ctx(runtime)))
-        self.assertIn("/out.zip", runtime.session.commands[-1][0])
+        self.assertIn("/out.zip", commands[0])
 
     def test_verify_without_paths_is_an_error(self):
         result = run(verify.verify_deliverable(make_ctx(make_runtime())))
