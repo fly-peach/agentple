@@ -20,6 +20,7 @@ agentcore/
   provider.py         # MODEL_* env -> OpenAI-compatible model        (codex: model-provider)
   config.py           # env settings                                  (codex: config/)
   usage.py            # per-response usage frames
+  obs.py              # JSON step log (stderr + protocol log frame)  (codex: core/src/rollout.rs)
   imaging.py          # detect / crop / downscale images              (codex: utils/image)
   truncation.py       # head-tail output clipping                     (codex: utils/output-truncation)
   context/
@@ -105,9 +106,16 @@ defaults suit a six-hour task:
 | `STAGE_WRITE_AT` | 0.50 | Budget fraction at which a complete rough deliverable is demanded |
 | `STAGE_VERIFY_AT` | 0.75 | Budget fraction at which the checklist is restated and verified |
 | `STAGE_FINAL_AT` | 0.90 | Budget fraction at which exploring stops |
+| `LOG_STEPS` | 1 | One JSON line per model/tool/phase event on stderr and on the protocol |
 | `MAX_TASK_SEC` | *(unset)* | Self-imposed cap for fast local iteration |
 
 ## Local run
+
+Every run leaves three logs worth knowing about: the harness's own events in
+`~/.cache/plebench/<entry>/serve.log` (one JSON line per model/tool/phase when
+`LOG_STEPS=1`), the protocol frames the harness sent in
+`runs/<run>/attempt1/jobs/dev/<task>/agent/<name>.txt`, and the trial lifecycle in
+`harbor.log` / `trial.log` next to it.
 
 Kit and eval runs need the Docker build proxy disabled, otherwise the build
 container receives an unreachable proxy from `~/.docker/config.json`:

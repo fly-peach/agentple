@@ -120,7 +120,9 @@ async def run_agent(session: taskbridge.Session) -> str:
     )
     left = _seconds_left(session)
     runtime.stages.total_sec = left
-    runtime.stages.deliverables = stages_mod.extract_deliverables(session.instruction)
+    runtime.stages.deliverables = stages_mod.extract_deliverables(
+        session.instruction, runtime.workdir
+    )
     if left is not None and left <= 10:
         return session.final_message or "The time limit was reached before any work could be done."
 

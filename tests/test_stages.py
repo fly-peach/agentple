@@ -27,8 +27,36 @@ class ExtractTest(unittest.TestCase):
         self.assertEqual(stages.extract_deliverables("Write your memo to /filesystem/."), [])
 
     def test_duplicates_are_collapsed(self):
-        text = "/a/out/x.docx and again /a/out/x.docx"
+        text = "Write /a/out/x.docx and again /a/out/x.docx"
         self.assertEqual(stages.extract_deliverables(text), ["/a/out/x.docx"])
+
+    def test_relative_paths_resolve_against_the_workdir(self):
+        instruction = (
+            "## Expected output\n"
+            "One self-contained Python script at `output/solution.py` that builds the model.\n"
+        )
+        found = stages.extract_deliverables(instruction, "/app/files/job")
+        self.assertEqual(found, ["/app/files/job/output/solution.py"])
+
+    def test_input_paths_are_not_deliverables(self):
+        instruction = "Write the model from input/A-101.png into output/model.ifc"
+        found = stages.extract_deliverables(instruction, "/app/files/job")
+        self.assertEqual(found, ["/app/files/job/output/model.ifc"])
+
+    def test_paths_without_a_write_context_are_ignored(self):
+        instruction = "The sheets live in project/drawings/A-101.pdf and are reference only."
+        self.assertEqual(stages.extract_deliverables(instruction, "/app/files/job"), [])
+
+    def test_templates_and_schemas_are_not_deliverables(self):
+        instruction = (
+            "Write the package to output/submission.zip following templates/issue_plan.schema.json."
+        )
+        found = stages.extract_deliverables(
+            instruction, "/filesystem/dc_structural__eor_revision__blind"
+        )
+        self.assertEqual(
+            found, ["/filesystem/dc_structural__eor_revision__blind/output/submission.zip"]
+        )
 
 
 class PhaseTest(unittest.TestCase):
@@ -61,7 +89,8 @@ class PhaseTest(unittest.TestCase):
         self.assertFalse(tracker.needs_probe("write"))
         tracker.deliverables = ["/a/out.zip"]
         self.assertTrue(tracker.needs_probe("write"))
-        self.assertFalse(tracker.needs_probe("build"))
+        self.assertTrue(tracker.needs_probe("build"))
+        self.assertFalse(tracker.needs_probe("survey"))
 
 
 class ProbeTest(unittest.TestCase):
@@ -73,10 +102,10 @@ class ProbeTest(unittest.TestCase):
     def test_empty_command_is_a_noop(self):
         self.assertEqual(stages.probe_command([]), "true")
 
-    def test_parse_reports_present_and_empty(self):
-        present, empty = stages.parse_probe("120 /a/out.zip\n0 /a/memo.docx\n")
-        self.assertEqual(present, ["/a/out.zip"])
-        self.assertEqual(empty, ["/a/memo.docx"])
+    def test_parse_reports_written_files_and_sizes(self):
+        written, sizes = stages.parse_probe("120 /a/out.zip\n0 /a/memo.docx\n")
+        self.assertEqual(written, ["/a/out.zip"])
+        self.assertEqual(sizes, {"/a/out.zip": 120, "/a/memo.docx": 0})
 
     def test_probe_records_what_is_missing(self):
         runtime = make_runtime()
@@ -107,6 +136,37 @@ class ProbeTest(unittest.TestCase):
         self.assertEqual(runtime.stages.probes, 1)
         self.assertEqual(runtime.stages.missing, [])
 
+    def test_unchanged_file_is_reported_after_the_baseline(self):
+        runtime = make_runtime()
+        runtime.stages.deliverables = ["/a/out.zip"]
+
+        async def fake_exec(command, timeout_sec=120):
+            return {"exit_code": 0, "output": "120 /a/out.zip\n"}
+
+        runtime.session.exec = fake_exec
+        import asyncio
+
+        asyncio.run(stages.probe(runtime.session, runtime.stages))
+        self.assertEqual(runtime.stages.baseline, {"/a/out.zip": 120})
+        self.assertEqual(runtime.stages.stale, [])
+        asyncio.run(stages.probe(runtime.session, runtime.stages))
+        self.assertEqual(runtime.stages.stale, ["/a/out.zip"])
+
+    def test_rewritten_file_is_not_stale(self):
+        runtime = make_runtime()
+        runtime.stages.deliverables = ["/a/out.zip"]
+        sizes = iter(["120 /a/out.zip\n", "999 /a/out.zip\n"])
+
+        async def fake_exec(command, timeout_sec=120):
+            return {"exit_code": 0, "output": next(sizes)}
+
+        runtime.session.exec = fake_exec
+        import asyncio
+
+        asyncio.run(stages.probe(runtime.session, runtime.stages))
+        asyncio.run(stages.probe(runtime.session, runtime.stages))
+        self.assertEqual(runtime.stages.stale, [])
+
 
 class NoteTest(unittest.TestCase):
     def test_note_names_missing_files(self):
@@ -121,6 +181,12 @@ class NoteTest(unittest.TestCase):
         tracker = StageTracker(total_sec=1000.0)
         tracker.present = ["/a/out.zip"]
         self.assertIn("On disk: /a/out.zip", stages.build_note("verify", 200.0, tracker))
+
+    def test_note_warns_about_an_untouched_stub(self):
+        tracker = StageTracker(total_sec=1000.0)
+        tracker.present = ["/a/out.zip"]
+        tracker.stale = ["/a/out.zip"]
+        self.assertIn("still the stub", stages.build_note("write", 400.0, tracker))
 
     def test_verify_note_restates_the_checklist(self):
         tracker = StageTracker(total_sec=1000.0)

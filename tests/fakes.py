@@ -39,6 +39,7 @@ class FakeSession:
         self.time_left_value = time_left
         self.final_message = ""
         self.usage_frames: list[tuple[str, int, int, int]] = []
+        self.log_frames: list[str] = []
         self.commands: list[tuple[str, int]] = []
 
     def time_left(self) -> float | None:
@@ -71,6 +72,9 @@ class FakeSession:
         cache_read_tokens: int = 0,
     ) -> None:
         self.usage_frames.append((model, input_tokens, output_tokens, cache_read_tokens))
+
+    async def log(self, text: str) -> None:
+        self.log_frames.append(text)
 
 
 def make_runtime(session: FakeSession | None = None, **kwargs: Any) -> ToolRuntime:

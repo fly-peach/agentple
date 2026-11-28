@@ -12,13 +12,26 @@ Sibling of codex: `codex-rs/core/src/context/rollout_budget.rs` (budget phases).
 
 from __future__ import annotations
 
+import posixpath
 import re
 import shlex
 from dataclasses import dataclass, field
 from typing import Any
 
 # Subtrees that are inputs or noise, never deliverables.
-_NOT_DELIVERABLE = ("/input/", "/inputs/", "/tmp/", "/usr/", "/opt/", "/proc/", "/sys/")
+_NOT_DELIVERABLE = (
+    "/input/",
+    "/inputs/",
+    "/tmp/",
+    "/usr/",
+    "/opt/",
+    "/proc/",
+    "/sys/",
+    "/templates/",
+    "/template/",
+    "/schemas/",
+    "/reference/",
+)
 
 # A deliverable is a path the instruction names, with a file extension an
 # engineering deliverable actually uses.
@@ -38,7 +51,26 @@ DELIVERABLE_SUFFIXES = (
     ".json",
 )
 
-_PATH_RE = re.compile(r"(?<![\w/])(/(?:[\w.\-]+/)+[\w.\-]+)")
+# Paths are often relative to the task's working directory (`output/solution.py`),
+# so a match may or may not start at `/`.
+_PATH_RE = re.compile(r"(?<![\w/.])(/?[\w.\-]+(?:/[\w.\-]+)+)")
+
+# A sentence that talks about producing something is where deliverables live.
+_KEYWORDS = (
+    "write",
+    "written",
+    "submit",
+    "deliverable",
+    "deliver",
+    "save",
+    "produce",
+    "hand in",
+    "issue",
+    "create",
+    "generate",
+)
+
+_SENTENCE_SPLIT = re.compile(r"(?<=[.;:!?])\s+|\n+")
 
 PHASES = ("survey", "build", "write", "verify", "final")
 
@@ -60,24 +92,44 @@ _DIRECTIVE = {
 }
 
 
-def extract_deliverables(instruction: str) -> list[str]:
+def _sentences(text: str) -> list[str]:
+    return [part for part in _SENTENCE_SPLIT.split(text or "") if part and part.strip()]
+
+
+def extract_deliverables(instruction: str, workdir: str = "") -> list[str]:
     """Absolute deliverable paths named by the task instruction.
+
+    A path counts when it sits under an `output/` directory or when its sentence
+    talks about writing, submitting or delivering something. Relative paths are
+    resolved against `workdir`, which is where the task's shell starts.
 
     Args:
       instruction: The task text handed to the harness.
+      workdir: The task's working directory, for relative paths.
 
     Returns:
       Up to twelve paths, in the order the instruction names them.
     """
     found: list[str] = []
-    for match in _PATH_RE.finditer(instruction or ""):
-        path = match.group(1).rstrip(".,;:)]`'\"")
-        if not path.lower().endswith(DELIVERABLE_SUFFIXES):
-            continue
-        if any(part in path for part in _NOT_DELIVERABLE):
-            continue
-        if path not in found:
-            found.append(path)
+    for sentence in _sentences(instruction):
+        lowered = sentence.lower()
+        speaks_of_output = any(keyword in lowered for keyword in _KEYWORDS)
+        for match in _PATH_RE.finditer(sentence):
+            raw = match.group(1).rstrip(".,;:)]`'\"")
+            if not raw.lower().endswith(DELIVERABLE_SUFFIXES):
+                continue
+            if raw.startswith("/"):
+                path = raw
+            else:
+                if not workdir:
+                    continue
+                path = posixpath.normpath(posixpath.join(workdir, raw))
+            if any(part in path for part in _NOT_DELIVERABLE):
+                continue
+            if not (speaks_of_output or "/output/" in path):
+                continue
+            if path not in found:
+                found.append(path)
     return found[:12]
 
 
@@ -89,6 +141,9 @@ class StageTracker:
     deliverables: list[str] = field(default_factory=list)
     present: list[str] = field(default_factory=list)
     missing: list[str] = field(default_factory=list)
+    sizes: dict[str, int] = field(default_factory=dict)
+    baseline: dict[str, int] | None = None
+    stale: list[str] = field(default_factory=list)
     announced: list[str] = field(default_factory=list)
     probes: int = 0
 
@@ -130,8 +185,12 @@ class StageTracker:
         return True
 
     def needs_probe(self, phase: str) -> bool:
-        """Whether a phase transition should look at the filesystem."""
-        return phase in ("write", "verify", "final") and bool(self.deliverables)
+        """Whether a phase transition should look at the filesystem.
+
+        `build` takes the baseline, so later phases can tell a written
+        deliverable from the stub the task shipped with it.
+        """
+        return phase in ("build", "write", "verify", "final") and bool(self.deliverables)
 
 
 def probe_command(paths: list[str]) -> str:
@@ -145,24 +204,27 @@ def probe_command(paths: list[str]) -> str:
     )
 
 
-def parse_probe(output: str) -> tuple[list[str], list[str]]:
-    """Parses `probe_command` output into `(present, empty)` paths.
+def parse_probe(output: str) -> tuple[list[str], dict[str, int]]:
+    """Parses `probe_command` output into `(written, sizes)`.
 
-    A path that exists but is zero bytes counts as not written yet.
+    A path that exists but is zero bytes counts as not written yet; it is still
+    reported in `sizes` so the baseline can see it.
     """
-    present: list[str] = []
-    empty: list[str] = []
+    written: list[str] = []
+    sizes: dict[str, int] = {}
     for line in (output or "").splitlines():
         size, _, path = line.strip().partition(" ")
         path = path.strip()
         if not path:
             continue
         try:
-            written = int(size) > 0
+            bytes_written = int(size)
         except ValueError:
-            written = True
-        (present if written else empty).append(path)
-    return present, empty
+            bytes_written = 0
+        sizes[path] = bytes_written
+        if bytes_written > 0:
+            written.append(path)
+    return written, sizes
 
 
 async def probe(session: Any, tracker: StageTracker, timeout_sec: int = 30) -> None:
@@ -174,9 +236,19 @@ async def probe(session: Any, tracker: StageTracker, timeout_sec: int = 30) -> N
         result = await session.exec(probe_command(tracker.deliverables), timeout_sec)
     except Exception:  # noqa: BLE001 - a probe must never break the run
         return
-    present, empty = parse_probe(result.get("output") or "")
+    present, sizes = parse_probe(result.get("output") or "")
     tracker.present = present
+    tracker.sizes = sizes
     tracker.missing = [path for path in tracker.deliverables if path not in present]
+    if tracker.baseline is None:
+        tracker.baseline = dict(sizes)
+        tracker.stale = []
+        return
+    tracker.stale = [
+        path
+        for path, size in sizes.items()
+        if tracker.baseline.get(path) == size and path in present
+    ]
 
 
 def build_note(
@@ -195,6 +267,11 @@ def build_note(
         lines.append("Not on disk yet: " + ", ".join(tracker.missing))
     elif tracker.present and phase in ("write", "verify", "final"):
         lines.append("On disk: " + ", ".join(tracker.present))
+    if tracker.stale and phase in ("write", "verify", "final"):
+        lines.append(
+            "Unchanged since the run started (still the stub the task shipped?): "
+            + ", ".join(tracker.stale)
+        )
     if phase == "verify" and tracker.missing:
         lines.append(
             "Write the missing file(s) first, then verify what is already there."

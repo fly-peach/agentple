@@ -16,6 +16,7 @@ statement cannot recover, unlike a coding session.
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -23,17 +24,12 @@ from pydantic_ai import Agent, RunContext, UsageLimits
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.messages import ModelRequest, UserPromptPart
 
-from .. import config, usage as usage_mod
+from .. import config, obs, usage as usage_mod
 from ..prompts import instructions
 from . import budget as budget_mod
 from . import estimate, history, stages
 
 logger = logging.getLogger(__name__)
-
-
-def _minutes(left: float | None) -> str:
-    """Formats remaining seconds as whole minutes, for logs."""
-    return "?" if left is None else str(max(0, int(left // 60)))
 
 
 @dataclass
@@ -103,11 +99,50 @@ class ContextManager(AbstractCapability[Any]):
     async def after_model_request(
         self, ctx: RunContext[Any], *, request_context: Any, response: Any
     ) -> Any:
-        """Reports each response's usage to the evaluator."""
+        """Reports each response's usage to the evaluator and to the step log."""
         session = getattr(ctx.deps, "session", None)
         if session is not None:
             await usage_mod.report_response(session, response)
+        usage = getattr(response, "usage", None)
+        await obs.record_and_send(
+            session,
+            "model",
+            step=getattr(getattr(ctx.deps, "compaction", None), "steps", None),
+            request=getattr(ctx, "run_step", None),
+            input_tokens=getattr(usage, "input_tokens", None),
+            output_tokens=getattr(usage, "output_tokens", None),
+            cache_read_tokens=getattr(usage, "cache_read_tokens", None),
+            context_pct=round((ctx.context_window_used or 0.0) * 100, 1),
+            seconds_left=None if ctx.remaining_time() is None else int(ctx.remaining_time()),
+        )
         return response
+
+    async def before_tool_execute(
+        self, ctx: RunContext[Any], *, call: Any, tool_def: Any, args: Any
+    ) -> Any:
+        """Records when a tool call started, so its duration can be logged."""
+        notes = getattr(ctx.deps, "notes", None)
+        if isinstance(notes, dict):
+            notes[f"started:{call.tool_call_id}"] = time.monotonic()
+        return args
+
+    async def after_tool_execute(
+        self, ctx: RunContext[Any], *, call: Any, tool_def: Any, args: Any, result: Any
+    ) -> Any:
+        """Logs one tool call: name, arguments, result size and duration."""
+        notes = getattr(ctx.deps, "notes", {})
+        started = notes.pop(f"started:{call.tool_call_id}", None) if isinstance(notes, dict) else None
+        session = getattr(ctx.deps, "session", None)
+        await obs.record_and_send(
+            session,
+            "tool",
+            tool=getattr(call, "tool_name", None),
+            args=obs.clip(args, config.LOG_ARG_CHARS),
+            **obs.describe_result(result),
+            seconds=None if started is None else round(time.monotonic() - started, 2),
+            step=getattr(getattr(ctx.deps, "compaction", None), "steps", None),
+        )
+        return result
 
     # --- internals -------------------------------------------------------
 
@@ -131,7 +166,15 @@ class ContextManager(AbstractCapability[Any]):
         checklist = getattr(ctx.deps, "checklist", None)
         note = stages.build_note(phase, left, tracker, checklist)
         if note:
-            logger.info("phase %s at %s min left (missing: %d)", phase, _minutes(left), len(tracker.missing))
+            await obs.record_and_send(
+                getattr(ctx.deps, "session", None),
+                "phase",
+                phase=phase,
+                seconds_left=None if left is None else int(left),
+                missing=len(tracker.missing),
+                stale=len(tracker.stale),
+                steps=getattr(getattr(ctx.deps, "compaction", None), "steps", None),
+            )
         return note
 
     @staticmethod

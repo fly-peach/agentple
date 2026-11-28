@@ -88,3 +88,7 @@ COMPACT_SUMMARY_TOKENS: int = _int("COMPACT_SUMMARY_TOKENS", 16000)
 
 # --- observability -------------------------------------------------------
 LOG_LEVEL: str = os.environ.get("LOG_LEVEL", "INFO").upper()
+# One JSON line per model/tool/phase event, on stderr and on the protocol.
+LOG_STEPS: bool = os.environ.get("LOG_STEPS", "1").strip() not in ("", "0", "false")
+LOG_ARG_CHARS: int = _int("LOG_ARG_CHARS", 600)
+LOG_RESULT_CHARS: int = _int("LOG_RESULT_CHARS", 300)
