@@ -6,15 +6,28 @@ Named in the model-facing surface as `mcp_list_servers`, `mcp_list_tools`,
 
 from __future__ import annotations
 
-from . import files, mcp, patch, plan, shell, summary, view_image, window
+from . import (
+    checklist,
+    files,
+    mcp,
+    patch,
+    plan,
+    shell,
+    summary,
+    verify,
+    view_image,
+    window,
+)
 
 __all__ = [
+    "checklist",
     "files",
     "mcp",
     "patch",
     "plan",
     "shell",
     "summary",
+    "verify",
     "view_image",
     "window",
 ]

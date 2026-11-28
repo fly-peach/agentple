@@ -26,9 +26,14 @@ from pydantic_ai.messages import ModelRequest, UserPromptPart
 from .. import config, usage as usage_mod
 from ..prompts import instructions
 from . import budget as budget_mod
-from . import estimate, history
+from . import estimate, history, stages
 
 logger = logging.getLogger(__name__)
+
+
+def _minutes(left: float | None) -> str:
+    """Formats remaining seconds as whole minutes, for logs."""
+    return "?" if left is None else str(max(0, int(left // 60)))
 
 
 @dataclass
@@ -89,6 +94,10 @@ class ContextManager(AbstractCapability[Any]):
         request_context.messages = budget_mod.attach_budget(
             list(request_context.messages), ctx.remaining_time(), used, step
         )
+        phase_note = await self._phase_note(ctx)
+        request_context.messages = budget_mod.attach_note(
+            list(request_context.messages), phase_note
+        )
         return request_context
 
     async def after_model_request(
@@ -101,6 +110,29 @@ class ContextManager(AbstractCapability[Any]):
         return response
 
     # --- internals -------------------------------------------------------
+
+    async def _phase_note(self, ctx: RunContext[Any]) -> str:
+        """Runs the phase schedule: probe the deliverables, announce the phase.
+
+        The probe is what makes the schedule independent of the model: at the
+        write and verify boundaries the harness itself looks at the filesystem
+        and names what is still missing.
+        """
+        tracker = getattr(ctx.deps, "stages", None)
+        if tracker is None:
+            return ""
+        cfg = getattr(ctx.deps, "cfg", config)
+        left = ctx.remaining_time()
+        phase = tracker.phase(left, cfg)
+        if not tracker.should_announce(phase):
+            return ""
+        if tracker.needs_probe(phase):
+            await stages.probe(ctx.deps.session, tracker, timeout_sec=30)
+        checklist = getattr(ctx.deps, "checklist", None)
+        note = stages.build_note(phase, left, tracker, checklist)
+        if note:
+            logger.info("phase %s at %s min left (missing: %d)", phase, _minutes(left), len(tracker.missing))
+        return note
 
     @staticmethod
     def _used_fraction(ctx: RunContext[Any]) -> float:

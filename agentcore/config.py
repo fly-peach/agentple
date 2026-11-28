@@ -62,6 +62,13 @@ MAX_READ_BYTES: int = _int("MAX_READ_BYTES", 8 * 1024 * 1024)
 IMAGE_MAX_SIDE: int = _int("IMAGE_MAX_SIDE", 1568)
 IMAGE_MAX_BYTES: int = _int("IMAGE_MAX_BYTES", 6_000_000)
 
+# --- run phases (codex: context/rollout_budget.rs) -----------------------
+# Fraction of the task budget at which each phase starts.
+STAGE_BUILD_AT: float = _float("STAGE_BUILD_AT", 0.15)
+STAGE_WRITE_AT: float = _float("STAGE_WRITE_AT", 0.50)
+STAGE_VERIFY_AT: float = _float("STAGE_VERIFY_AT", 0.75)
+STAGE_FINAL_AT: float = _float("STAGE_FINAL_AT", 0.90)
+
 # --- context compaction (codex: core/src/compact.rs) ---------------------
 COMPACT_AT: float = _float("COMPACT_AT", 0.72)
 COMPACT_HARD_AT: float = _float("COMPACT_HARD_AT", 0.88)

@@ -66,28 +66,22 @@ def budget_message(
     )
 
 
-def attach_budget(
-    messages: list[object],
-    seconds_left: float | None,
-    used_fraction: float | None,
-    steps: int,
-) -> list[object]:
-    """Appends the reminder to the request the model is about to receive.
+def attach_note(messages: list[object], text: str) -> list[object]:
+    """Appends `text` to the request the model is about to receive.
 
-    The reminder rides along in the last request rather than as a request of its
+    The note rides along inside the last request rather than as a request of its
     own, so the history the provider sees keeps alternating, and it is never
     persisted: it is added to the outgoing request only.
 
     Args:
       messages: The messages for this request.
-      seconds_left: Remaining task seconds, or None when unlimited.
-      used_fraction: Fraction of the context window in use.
-      steps: Request step number, for the note.
+      text: The note to append.
 
     Returns:
-      A new list holding the reminder.
+      A new list holding the note.
     """
-    text = budget_text(seconds_left, used_fraction, steps)
+    if not text:
+        return list(messages)
     if messages and getattr(messages[-1], "kind", "") == "request":
         try:
             last = messages[-1]
@@ -96,3 +90,15 @@ def attach_budget(
         except Exception:  # noqa: BLE001 - fall back to a separate message
             pass
     return [*messages, ModelRequest(parts=[UserPromptPart(content=text)])]
+
+
+def attach_budget(
+    messages: list[object],
+    seconds_left: float | None,
+    used_fraction: float | None,
+    steps: int,
+) -> list[object]:
+    """Appends the time/context reminder to this request."""
+    return attach_note(
+        messages, budget_text(seconds_left, used_fraction, steps)
+    )

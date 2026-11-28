@@ -10,7 +10,18 @@ from typing import Any
 
 from pydantic_ai import Tool
 
-from .handlers import files, mcp, patch, plan, shell, summary, view_image, window
+from .handlers import (
+    checklist,
+    files,
+    mcp,
+    patch,
+    plan,
+    shell,
+    summary,
+    verify,
+    view_image,
+    window,
+)
 from .runtime import ToolRuntime
 
 PLAN_TOOLS = (
@@ -21,7 +32,9 @@ PLAN_TOOLS = (
     "edit_file",
     "apply_patch",
     "update_plan",
+    "save_checklist",
     "set_summary",
+    "verify_deliverable",
     "get_context_remaining",
     "new_context_window",
 )
@@ -77,10 +90,22 @@ def build_tools(runtime: ToolRuntime) -> list[Any]:
             description=plan.UPDATE_PLAN_DESCRIPTION,
         ),
         Tool(
+            checklist.save_checklist,
+            takes_ctx=True,
+            name="save_checklist",
+            description=checklist.CHECKLIST_DESCRIPTION,
+        ),
+        Tool(
             summary.set_summary,
             takes_ctx=True,
             name="set_summary",
             description=summary.SET_SUMMARY_DESCRIPTION,
+        ),
+        Tool(
+            verify.verify_deliverable,
+            takes_ctx=True,
+            name="verify_deliverable",
+            description=verify.VERIFY_DESCRIPTION,
         ),
         Tool(
             window.get_context_remaining,

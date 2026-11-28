@@ -25,6 +25,7 @@ agentcore/
   context/
     estimate.py       # cheap token estimates                         (codex: compact_token_budget.rs)
     history.py        # deterministic history trimming                (codex: context_manager/normalize.rs)
+    stages.py         # phase schedule + deliverable probe            (codex: context/rollout_budget.rs)
     compaction.py     # ContextManager capability: trim + summarise   (codex: compact.rs)
     budget.py         # per-request time/context reminder              (codex: context/token_budget_context.rs)
   prompts/
@@ -39,6 +40,8 @@ agentcore/
       patch.py        # apply_patch (envelope, multi-hunk)            (codex: handlers/apply_patch*.rs)
       view_image.py   # view_image (crop/zoom)                        (codex: handlers/view_image*.rs)
       plan.py         # update_plan (step + status)                   (codex: handlers/plan*.rs)
+      checklist.py    # save_checklist: the requirements list
+      verify.py       # verify_deliverable: structural self-check
       summary.py      # set_summary (PLE-specific)
       window.py       # get_context_remaining / new_context_window    (codex: handlers/get_context_remaining*.rs)
       mcp.py          # mcp_list_servers / list_tools / search / call (codex: handlers/mcp.rs, tool_search*.rs)
@@ -67,6 +70,15 @@ requirements.txt      # pinned runtime deps
   summarised by the model at `COMPACT_HARD_AT`, always keeping the task
   statement; `get_context_remaining` and `new_context_window` let the model
   manage this itself.
+- **Phase-aware**: the run is scheduled the way the benchmark asks for it. The harness tracks the
+  budget fraction, probes the container for the deliverables the instruction names, and tells the
+  model which phase it is in (`build` → `write` → `verify` → `final`) and what is still missing. At
+  the write boundary it demands a complete rough file before more exploration, and at the verify
+  boundary it restates the checklist the model saved. This is model-independent: the probe is a real
+  `exec`, not a suggestion.
+- **Self-checking**: `save_checklist` keeps the requirements in the harness, `verify_deliverable`
+  inspects the real file (zip entries, DOCX headings, XLSX sheets, IFC schema, PDF pages) so the
+  agent checks what it produced instead of trusting its own success message.
 - **MCP on demand**: a task's MCP servers are exposed as four meta-tools
   (`mcp_list_servers`, `mcp_list_tools`, `mcp_search`, `mcp_call`) so a catalog
   of hundreds of tools never floods the prompt.
@@ -90,6 +102,9 @@ defaults suit a six-hour task:
 | `COMPACT_KEEP_TURNS` | 6 | Recent turns kept verbatim |
 | `COMPACT_MIN_TIME_LEFT` | 240 | Do not compact with less time than this left |
 | `CONTEXT_WINDOW` | 131072 | Context window advertised for the model |
+| `STAGE_WRITE_AT` | 0.50 | Budget fraction at which a complete rough deliverable is demanded |
+| `STAGE_VERIFY_AT` | 0.75 | Budget fraction at which the checklist is restated and verified |
+| `STAGE_FINAL_AT` | 0.90 | Budget fraction at which exploring stops |
 | `MAX_TASK_SEC` | *(unset)* | Self-imposed cap for fast local iteration |
 
 ## Local run

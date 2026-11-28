@@ -1,7 +1,8 @@
 """Per-task tool runtime: the deps object every tool handler receives.
 
 One `ToolRuntime` lives for one task session. It owns the protocol session, the
-config, the plan the model maintains, the MCP manager and the compaction
+config, the plan and checklist the model maintains, the deliverable list the
+instruction names, the phase tracker, the MCP manager and the compaction
 counters, so handlers stay stateless functions.
 
 Sibling of codex: `codex-rs/core/src/tools/context.rs` (`ToolInvocation`) plus
@@ -15,6 +16,7 @@ from typing import Any
 
 from .. import config as default_config
 from ..context.compaction import CompactionState
+from ..context.stages import StageTracker
 
 
 @dataclass
@@ -26,8 +28,10 @@ class ToolRuntime:
     instruction: str = ""
     workdir: str = "/"
     plan: list[dict[str, str]] = field(default_factory=list)
+    checklist: list[str] = field(default_factory=list)
     notes: dict[str, Any] = field(default_factory=dict)
     compaction: CompactionState = field(default_factory=CompactionState)
+    stages: StageTracker = field(default_factory=StageTracker)
     _mcp: Any = field(default=None, repr=False)
 
     def remaining(self) -> float | None:

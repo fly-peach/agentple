@@ -1,0 +1,82 @@
+"""The phase schedule end to end through the capability hook."""
+
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import unittest
+
+from pydantic_ai.messages import ModelRequest, UserPromptPart
+from pydantic_ai.models import ModelRequestContext, ModelRequestParameters
+from pydantic_ai.models.test import TestModel
+
+from agentcore.context.compaction import ContextManager
+from tests.fakes import make_ctx, make_runtime
+
+
+def request_context() -> ModelRequestContext:
+    return ModelRequestContext(
+        model=TestModel(call_tools=[]),
+        messages=[ModelRequest(parts=[UserPromptPart(content="TASK")])],
+        model_settings=None,
+        model_request_parameters=ModelRequestParameters(),
+    )
+
+
+def last_note(context: ModelRequestContext) -> str:
+    parts = getattr(context.messages[-1], "parts", ())
+    return " ".join(str(getattr(part, "content", "")) for part in parts)
+
+
+class PhaseHookTest(unittest.TestCase):
+    def setUp(self):
+        self.runtime = make_runtime()
+        self.runtime.stages.total_sec = 100.0
+        self.runtime.stages.deliverables = ["/filesystem/out.doc"]
+        self.execs: list[str] = []
+        runtime = self.runtime
+
+        async def fake_exec(command, timeout_sec=120):
+            self.execs.append(command)
+            return {"exit_code": 0, "output": "0 /filesystem/out.doc\n"}
+
+        runtime.session.exec = fake_exec
+
+    def hook(self, seconds_left: float):
+        ctx = make_ctx(self.runtime)
+        ctx.deadline = dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=seconds_left)
+        return asyncio.run(ContextManager().before_model_request(ctx, request_context()))
+
+    def test_write_phase_demands_the_missing_deliverable(self):
+        context = self.hook(40.0)  # 60% of the budget spent
+        note = last_note(context)
+        self.assertIn("[phase write]", note)
+        self.assertIn("/filesystem/out.doc", note)
+        self.assertTrue(any("wc -c" in command for command in self.execs))
+
+    def test_verify_phase_restates_the_checklist(self):
+        self.runtime.checklist = ["State the governing clause"]
+        self.runtime.stages.deliverables = []
+        note = last_note(self.hook(20.0))
+        self.assertIn("[phase verify]", note)
+        self.assertIn("State the governing clause", note)
+
+    def test_final_phase_repeats_every_request(self):
+        first = last_note(self.hook(5.0))
+        second = last_note(self.hook(4.0))
+        self.assertIn("[phase final]", first)
+        self.assertIn("[phase final]", second)
+
+    def test_survey_phase_is_announced_once(self):
+        first = last_note(self.hook(99.0))
+        second = last_note(self.hook(98.0))
+        self.assertIn("[phase survey]", first)
+        self.assertNotIn("[phase survey]", second)
+
+    def test_budget_note_is_still_attached(self):
+        note = last_note(self.hook(40.0))
+        self.assertIn("[budget]", note)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -8,7 +8,17 @@ import unittest
 from pydantic_ai import ToolReturn
 
 from agentcore.tools import MCP_TOOLS, PLAN_TOOLS, build_tools, tool_names
-from agentcore.tools.handlers import files, patch, plan, shell, summary, view_image, window
+from agentcore.tools.handlers import (
+    checklist,
+    files,
+    patch,
+    plan,
+    shell,
+    summary,
+    verify,
+    view_image,
+    window,
+)
 from tests.fakes import FakeSession, make_ctx, make_runtime, png_bytes
 
 
@@ -159,6 +169,43 @@ class PlanTest(unittest.TestCase):
         result = run(
             plan.update_plan(make_ctx(make_runtime()), [{"step": "a", "status": "done"}])
         )
+        self.assertTrue(result.startswith("error:"))
+
+
+class ChecklistAndVerifyTest(unittest.TestCase):
+    def test_checklist_is_stored_and_rendered(self):
+        runtime = make_runtime()
+        result = run(
+            checklist.save_checklist(
+                make_ctx(runtime), ["State the governing clause", "Name the party responsible"]
+            )
+        )
+        self.assertIn("checklist saved (2 requirements)", result)
+        self.assertIn("1. State the governing clause", result)
+        self.assertEqual(len(runtime.checklist), 2)
+
+    def test_empty_checklist_is_refused(self):
+        runtime = make_runtime()
+        result = run(checklist.save_checklist(make_ctx(runtime), ["  "]))
+        self.assertTrue(result.startswith("error:"))
+        self.assertEqual(runtime.checklist, [])
+
+    def test_verify_installs_the_inspector_and_reports(self):
+        runtime = make_runtime(FakeSession(files={"/out.zip": b"PK\x05\x06" + b"0" * 18}))
+        result = run(verify.verify_deliverable(make_ctx(runtime), ["/out.zip"]))
+        self.assertIn("ok", result)
+        self.assertIn(verify.SCRIPT_PATH, runtime.session.files)
+        self.assertTrue(runtime.notes.get("verify_installed"))
+        self.assertIn("python3 " + verify.SCRIPT_PATH, runtime.session.commands[-1][0])
+
+    def test_verify_defaults_to_the_instruction_deliverables(self):
+        runtime = make_runtime()
+        runtime.stages.deliverables = ["/out.zip"]
+        run(verify.verify_deliverable(make_ctx(runtime)))
+        self.assertIn("/out.zip", runtime.session.commands[-1][0])
+
+    def test_verify_without_paths_is_an_error(self):
+        result = run(verify.verify_deliverable(make_ctx(make_runtime())))
         self.assertTrue(result.startswith("error:"))
 
 
