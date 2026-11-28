@@ -120,6 +120,8 @@ class ContextManager(AbstractCapability[Any]):
             return False
         if step - state.last_step < config.COMPACT_MIN_STEPS:
             return False
+        if estimate.estimate_tokens(ctx.messages) < config.COMPACT_MIN_TOKENS:
+            return False
         left = ctx.remaining_time()
         return left is None or left >= config.COMPACT_MIN_TIME_LEFT
 

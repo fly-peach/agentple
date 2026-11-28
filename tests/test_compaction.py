@@ -15,7 +15,7 @@ from pydantic_ai.messages import (
 )
 
 from agentcore.context import budget, history
-from agentcore.context.compaction import ContextManager, fresh_history
+from agentcore.context.compaction import CompactionState, ContextManager, fresh_history
 from tests.fakes import make_runtime, png_bytes
 
 
@@ -158,6 +158,39 @@ class RebuildTest(unittest.TestCase):
         self.assertIn(runtime.instruction, fresh[0].parts[0].content)
         self.assertIn("PROGRESS", fresh[0].parts[0].content)
         self.assertNotIn("reset_summary", runtime.notes)
+
+
+class DueTest(unittest.TestCase):
+    """The gate that keeps compaction from running when it cannot help."""
+
+    class StubCtx:
+        def __init__(self, messages, left=3600.0):
+            self.messages = messages
+            self._left = left
+
+        def remaining_time(self):
+            return self._left
+
+    def test_small_history_is_not_compacted(self):
+        ctx = self.StubCtx([ModelRequest(parts=[UserPromptPart(content="TASK")])])
+        self.assertFalse(ContextManager()._due(ctx, CompactionState(), 10, 0.99))
+
+    def test_large_history_is_compacted(self):
+        ctx = self.StubCtx(conversation(20))
+        self.assertTrue(ContextManager()._due(ctx, CompactionState(), 10, 0.99))
+
+    def test_short_on_time_is_not_compacted(self):
+        ctx = self.StubCtx(conversation(20), left=60.0)
+        self.assertFalse(ContextManager()._due(ctx, CompactionState(), 10, 0.99))
+
+    def test_below_threshold_is_not_compacted(self):
+        ctx = self.StubCtx(conversation(20))
+        self.assertFalse(ContextManager()._due(ctx, CompactionState(), 10, 0.1))
+
+    def test_two_compactions_too_close_together_are_refused(self):
+        state = CompactionState(trims=1, last_step=9)
+        ctx = self.StubCtx(conversation(20))
+        self.assertFalse(ContextManager()._due(ctx, state, 10, 0.99))
 
 
 if __name__ == "__main__":

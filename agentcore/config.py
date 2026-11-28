@@ -73,8 +73,11 @@ COMPACT_MIN_STEPS: int = _int("COMPACT_MIN_STEPS", 5)
 COMPACT_MAX_TIMES: int = _int("COMPACT_MAX_TIMES", 6)
 COMPACT_MODEL_TIMEOUT: float = _float("COMPACT_MODEL_TIMEOUT", 90.0)
 COMPACT_MIN_TIME_LEFT: float = _float("COMPACT_MIN_TIME_LEFT", 240.0)
+# Never summarise a tiny history: below this many estimated tokens the trim is
+# the whole story and a summary call is wasted wall clock.
+COMPACT_MIN_TOKENS: int = _int("COMPACT_MIN_TOKENS", 8000)
 COMPACTION_INPUT_CHARS: int = _int("COMPACTION_INPUT_CHARS", 60000)
-COMPACT_SUMMARY_TOKENS: int = _int("COMPACT_SUMMARY_TOKENS", 4000)
+COMPACT_SUMMARY_TOKENS: int = _int("COMPACT_SUMMARY_TOKENS", 16000)
 
 # --- observability -------------------------------------------------------
 LOG_LEVEL: str = os.environ.get("LOG_LEVEL", "INFO").upper()
