@@ -73,6 +73,9 @@ STAGE_BUILD_AT: float = _float("STAGE_BUILD_AT", 0.15)
 STAGE_WRITE_AT: float = _float("STAGE_WRITE_AT", 0.50)
 STAGE_VERIFY_AT: float = _float("STAGE_VERIFY_AT", 0.75)
 STAGE_FINAL_AT: float = _float("STAGE_FINAL_AT", 0.90)
+# Derived requirement list: injected into the write/verify notes when the model
+# has not recorded its own. Turn off to measure what it is worth.
+REQUIREMENTS: bool = os.environ.get("REQUIREMENTS", "1").strip() not in ("", "0", "false")
 # While the final phase repeats, re-probe the deliverables at most this often.
 PROBE_MIN_SEC: float = _float("PROBE_MIN_SEC", 30.0)
 # Self-check at the verify phase: inspect each deliverable, and run a script one

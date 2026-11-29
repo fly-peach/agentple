@@ -168,7 +168,9 @@ class ContextManager(AbstractCapability[Any]):
             # A bullet-heavy instruction is a specification, not a work order:
             # quoting its field lists back would be noise, so only a prose
             # instruction supplies a derived list.
-            if not getattr(ctx.deps, "requirements_from_bullets", False):
+            if getattr(cfg, "REQUIREMENTS", True) and not getattr(
+                ctx.deps, "requirements_from_bullets", False
+            ):
                 checklist = getattr(ctx.deps, "suggested_requirements", None) or []
             source = "instruction" if checklist else "none"
         if tracker.should_probe(phase, getattr(cfg, "PROBE_MIN_SEC", 30.0)):
@@ -186,6 +188,8 @@ class ContextManager(AbstractCapability[Any]):
                 seconds_left=None if left is None else int(left),
                 missing=len(tracker.missing),
                 stale=len(tracker.stale),
+                requirements=len(checklist),
+                requirements_source=source,
                 steps=getattr(getattr(ctx.deps, "compaction", None), "steps", None),
             )
         return note

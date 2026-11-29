@@ -78,5 +78,9 @@ class CapabilityTest(unittest.TestCase):
         self.assertIsNotNone(agent)
 
 
+class RequirementFlagTest(unittest.TestCase):
+    def test_requirements_are_on_by_default(self):
+        self.assertTrue(config.REQUIREMENTS)
+
 if __name__ == "__main__":
     unittest.main()
