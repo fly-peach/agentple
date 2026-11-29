@@ -69,3 +69,34 @@ cd ~/ple/kit && env DOCKER_CONFIG=~/.docker-noproxy uv run python eval/run.py \
 ```
 
 分批更实际：先跑 5 个 4 GB 任务，再逐个跑 8 GB 任务（观察是否 OOM），12 GB 的留给大机器。
+
+## 6. 本机跑评测的三个坑（都踩过了，已形成脚本）
+
+| 坑 | 症状 | 解法 |
+|---|---|---|
+| env 文件缺 `HF_ENDPOINT` / `HF_HUB_OFFLINE` | `eval/run.py` 在预检里调 `huggingface_hub.dataset_info()`，直连 huggingface.co 且无超时 → **静默卡死十几分钟**（日志里一个字都没有） | env 文件里加 `HF_ENDPOINT=https://hf-mirror.com`、`HF_TOKEN=…`、`HF_HUB_OFFLINE=1`（现在 `~/ple/env/judge*.env` 都有） |
+| 任务缓存是 `/mnt/e` 的 9p 路径（33,431 个文件，967 MB） | 预检会遍历缓存查符号链接（`has_link`）、再逐任务算 `tree_sha256`；走 9p 每个 lstat 都要几毫秒 → 全量预检要 **十几分钟**，期间无输出 | 用 `--tasks-dir <缓存>/<commit>/tasks` 跳过 hub 查询；想更快就把任务复制到 WSL 原生盘再指过去（9p 复制 967 MB 也很慢，一次性的） |
+| 后台启动看不到输出 | `setsid nohup … > log` 时 Python 缓冲，日志长时间为 0 字节，容易误判成卡死 | `python -u` + `PYTHONUNBUFFERED=1`；要诊断就设 `PYTHONFAULTHANDLER=1` 然后 `kill -ABRT <pid>`，栈会写进日志 |
+
+诊断命令（`kill -ABRT` 后读日志）就是这么定位到上面两个坑的：
+
+```
+Fatal Python error: Aborted
+  …
+  File "/home/wt197/ple/kit/eval/run.py", line 747 in latest_revision     ← 坑 1
+  File "/home/wt197/ple/kit/eval/run.py", line 660 in has_link           ← 坑 2
+```
+
+## 7. 全量 dev run 的标准做法
+
+```bash
+bash ~/ple/env/run_agentple_ds_on.sh &        # harness（deepseek，MAX_TASK_SEC=900）
+bash ~/ple/env/dev_run.sh start               # 29 个任务，带 --tasks-dir / HF_OFFLINE
+tail -f ~/ple/env/full-dev.log
+bash ~/ple/env/dev_run.sh stop                # 中途停
+```
+
+- trace 落在 `~/ple/experiments/full-dev/<task>__<id>/`
+- 结果表：`~/ple/experiments/full-dev/results.json`、`export.json`
+- 单任务调试用 `bash ~/ple/env/run_task.sh <name> <task>`
+- 本机限制：4 GB 任务可跑，8 GB 可能 OOM，12 GB 跑不了（内存 7 GB）
