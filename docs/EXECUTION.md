@@ -1,7 +1,16 @@
 # 执行链路：一次任务从提交物到分数
 
 这份文档只回答两个问题：**任务是怎么被跑起来的**，以及**哪个文件负责哪一段**。
-所有路径以 WSL 为准（`~` = `/home/wt197`）。
+所有路径以 WSL 为准（`~` = `/home/wt197`）。工作区已合并到 `~/ple/`：
+`kit/`（官方 clone）、`agentple/`（提交物）、`experiments/`（run trace）、`env/`（脚本与日志）。
+
+```
+~/ple/
+├── kit/           官方 google-research/ple clone（eval/run.py、kit/、sample_submissions/、local.env）
+├── agentple/      提交物：harness 代码，独立 git 仓库
+├── experiments/   每次 run 的 trace（--out 落点），不进提交仓库
+└── env/           启动脚本、judge.env、serve.out/err、kitcheck.log
+```
 
 ```
                         ┌─────────────────────── 宿主机 / WSL ───────────────────────┐
@@ -76,17 +85,17 @@
 
 | 路径 | 职责 | 谁写 |
 |---|---|---|
-| `~/agentple` | **提交物**：harness 代码 + tests，独立 git 仓库 | 我们 |
+| `~/ple/agentple` | **提交物**：harness 代码 + tests，独立 git 仓库 | 我们 |
 | `~/ple/kit` | 官方 `google-research/ple`：`eval/run.py`、`kit/`、`sample_submissions/`、`docs/`、`local.env`（模型 key）、`runs/`（默认 run 落点） | 官方；我们只动 `local.env` 和 `runs/` |
-| `~/ab` | 我的实验目录：`--out` 指定的固定名 run（A/B 对照用）+ `latest-step-log.log` | 我们（经 `--out`） |
+| `~/ple/experiments` | 实验目录：`--out` 指定的固定名 run（A/B 对照用）+ `latest-step-log.log` | 我们（经 `--out`） |
 | `~/.cache/plebench` | kit 缓存与 kit 侧日志：`agentple/{bundle.tar.gz, build.log, check.json, serve.log, relay*.log}`、`tasks`（→ Windows 侧 29 任务）、`task-images/` | kit |
 | `/mnt/e/kaggle/physical-engineerings-last-exam` | Windows 侧数据集仓库：`data/tasks/<set>/tasks/<task>/`（instruction/task.toml/environment/tests）、`codex-main/`（参考，只读）、`AGENTS.md` | 只读 |
-| `~/run_agentple_*.sh`、`~/ab_*.sh`、`~/judge.env` | 启动脚本与 judge 配置（key 不入库） | 我们 |
+| `~/ple/env` | 启动脚本 + judge 配置（key 不入库）+ `serve.out/err`、`kitcheck.log` | 我们 |
 | Docker 镜像 `plebench-serve:*`、`hb__*` | serve 镜像 / 每个任务的世界镜像 | kit 构建 |
 
 ## 4. 看一次 run 的 trace：四个文件
 
-以 `~/ab/ds-on-2` 为例（分数 0.649）：
+以 `~/ple/experiments/ds-on-2` 为例（分数 0.649）：
 
 | 文件 | 内容 |
 |---|---|
@@ -96,7 +105,7 @@
 | `attempt1/jobs/dev/<task>__<id>/agent/<name>.txt` | 协议帧原文（exec/read_file/write_file/http/done） |
 | `artifacts/<task>/final_message.md`、`artifacts/<task>/files/...` | agent 的最终答复与交付物 |
 
-harness 自己的事件流在 `~/serve.err`（本地跑）或 `~/.cache/plebench/agentple/serve.log`（kit check 跑），一行一个 JSON：
+harness 自己的事件流在 `~/ple/env/serve.err`（本地跑）或 `~/.cache/plebench/agentple/serve.log`（kit check 跑），一行一个 JSON：
 
 ```json
 {"event":"phase","phase":"write","seconds_left":448,"missing":2,"stale":1,"requirements":8,"requirements_source":"instruction","audit":true,"steps":7}
@@ -109,17 +118,17 @@ harness 自己的事件流在 `~/serve.err`（本地跑）或 `~/.cache/plebench
 
 ```bash
 # 离线测试（无需网络/无 Docker）
-cd ~/agentple && .venv/bin/python -m unittest discover -s tests -t .
+cd ~/ple/agentple && .venv/bin/python -m unittest discover -s tests -t .
 
 # 容器内全流程自检（build/model/listen/smoke/mcp/cancel）
 env DOCKER_CONFIG=/home/wt197/.docker-noproxy \
-  uv run --directory ~/ple/kit python -m kit check ~/agentple --env-file ~/ple/kit/local.env --cancel-test
+  uv run --directory ~/ple/kit python -m kit check ~/ple/agentple --env-file ~/ple/kit/local.env --cancel-test
 
-# 跑一个 dev 任务（默认写 ~/ple/kit/runs/<name>-<时间>/；加 --out 可固定目录）
+# 跑一个 dev 任务（默认写 ~/ple/kit/runs/<name>-<时间>/；加 --out 可写到 experiments/）
 cd ~/ple/kit && env DOCKER_CONFIG=/home/wt197/.docker-noproxy \
   uv run python eval/run.py --url ws://127.0.0.1:8765 --name my-run \
   --model openai-compatible/deepseek-v4.1-flash-1017 \
-  --tasks fire-test-validation-memo --env-file /home/wt197/judge.env
+  --tasks fire-test-validation-memo --env-file ~/ple/env/judge.env
 ```
 
 ## 6. 改动后应该验什么
