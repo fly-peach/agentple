@@ -313,8 +313,9 @@ def build_note(
                 lines.append(f"{index}. {item[:200]}")
         elif checklist:
             label = (
-                "You have not recorded the requirements yet: call save_checklist with these lines"
-                " (amend them as you read the records), then write the deliverable:"
+                "These are the requirement lines the harness could extract from the instruction."
+                " They are NOT exhaustive: add everything else the instruction asks for with"
+                " save_checklist, then write the deliverable:"
                 if phase == "write"
                 else "Requirements from the task instruction - answer every line somewhere in the"
                 " deliverable and in your final message:"

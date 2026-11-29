@@ -62,6 +62,21 @@ class PhaseHookTest(unittest.TestCase):
         self.assertIn("[phase verify]", note)
         self.assertIn("State the governing clause", note)
 
+    def test_a_short_derived_list_is_not_injected(self):
+        # A two-line list narrows what the model writes; ask it to derive its own.
+        self.runtime.stages.deliverables = []
+        self.runtime.suggested_requirements = ["Tell me whether we can commit", "Save it as a memo"]
+        note = last_note(self.hook(40.0))
+        self.assertIn("call save_checklist with every", note)
+        self.assertNotIn("Tell me whether we can commit", note)
+
+    def test_a_full_derived_list_is_injected(self):
+        self.runtime.stages.deliverables = []
+        self.runtime.suggested_requirements = [f"Requirement line {index} with words" for index in range(5)]
+        note = last_note(self.hook(40.0))
+        self.assertIn("NOT exhaustive", note)
+        self.assertIn("Requirement line 0", note)
+
     def test_final_phase_repeats_every_request(self):
         first = last_note(self.hook(5.0))
         second = last_note(self.hook(4.0))

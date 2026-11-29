@@ -171,7 +171,9 @@ class ContextManager(AbstractCapability[Any]):
             if getattr(cfg, "REQUIREMENTS", True) and not getattr(
                 ctx.deps, "requirements_from_bullets", False
             ):
-                checklist = getattr(ctx.deps, "suggested_requirements", None) or []
+                suggested = getattr(ctx.deps, "suggested_requirements", None) or []
+                if len(suggested) >= int(getattr(cfg, "REQUIREMENTS_MIN", 4)):
+                    checklist = suggested
             source = "instruction" if checklist else "none"
         if tracker.should_probe(phase, getattr(cfg, "PROBE_MIN_SEC", 30.0)):
             await stages.probe(ctx.deps.session, tracker, timeout_sec=30)

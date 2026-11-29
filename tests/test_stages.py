@@ -215,7 +215,7 @@ class NoteTest(unittest.TestCase):
         note = stages.build_note(
             "write", 400.0, tracker, ["Tell her plainly whether we can energize"], None, "instruction"
         )
-        self.assertIn("call save_checklist with these lines", note)
+        self.assertIn("NOT exhaustive", note)
         self.assertIn("1. Tell her plainly", note)
 
     def test_derived_requirements_are_labelled_at_verify(self):

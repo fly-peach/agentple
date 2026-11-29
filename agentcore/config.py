@@ -76,6 +76,11 @@ STAGE_FINAL_AT: float = _float("STAGE_FINAL_AT", 0.90)
 # Derived requirement list: injected into the write/verify notes when the model
 # has not recorded its own. Turn off to measure what it is worth.
 REQUIREMENTS: bool = os.environ.get("REQUIREMENTS", "1").strip() not in ("", "0", "false")
+# A short derived list narrows the model's attention instead of widening it (a
+# two-line list on a prose instruction scored 0.03 where no list scored 0.39), so
+# only a list at least this long is injected; below it the model is asked to
+# derive its own.
+REQUIREMENTS_MIN: int = _int("REQUIREMENTS_MIN", 4)
 # While the final phase repeats, re-probe the deliverables at most this often.
 PROBE_MIN_SEC: float = _float("PROBE_MIN_SEC", 30.0)
 # Self-check at the verify phase: inspect each deliverable, and run a script one
