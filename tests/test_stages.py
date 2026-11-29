@@ -210,6 +210,26 @@ class NoteTest(unittest.TestCase):
         self.assertIn("Requirements you recorded", note)
         self.assertIn("1. State the governing code clause", note)
 
+    def test_derived_requirements_are_labelled_at_the_write_phase(self):
+        tracker = StageTracker(total_sec=1000.0)
+        note = stages.build_note(
+            "write", 400.0, tracker, ["Tell her plainly whether we can energize"], None, "instruction"
+        )
+        self.assertIn("call save_checklist with these lines", note)
+        self.assertIn("1. Tell her plainly", note)
+
+    def test_derived_requirements_are_labelled_at_verify(self):
+        tracker = StageTracker(total_sec=1000.0)
+        note = stages.build_note(
+            "verify", 200.0, tracker, ["Tell her plainly whether we can energize"], None, "instruction"
+        )
+        self.assertIn("Requirements from the task instruction", note)
+
+    def test_missing_checklist_is_demanded(self):
+        tracker = StageTracker(total_sec=1000.0)
+        note = stages.build_note("write", 400.0, tracker, [], None, "none")
+        self.assertIn("call save_checklist with every", note)
+
     def test_unknown_phase_has_no_note(self):
         self.assertEqual(stages.build_note("unknown", None, StageTracker()), "")
 

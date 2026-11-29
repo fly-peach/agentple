@@ -282,6 +282,7 @@ def build_note(
     tracker: StageTracker,
     checklist: list[str] | None = None,
     checks: list[str] | None = None,
+    checklist_source: str = "recorded",
 ) -> str:
     """Renders the phase directive appended to the request."""
     directive = _DIRECTIVE.get(phase, "")
@@ -305,8 +306,25 @@ def build_note(
     if checks:
         lines.append("Self-check (the harness inspected and, for scripts, ran them):")
         lines.extend(checks)
-    if phase in ("verify", "final") and checklist:
-        lines.append("Requirements you recorded (answer every line):")
-        for index, item in enumerate(checklist[:20], start=1):
-            lines.append(f"{index}. {item[:200]}")
+    if phase in ("write", "verify", "final"):
+        if checklist and checklist_source == "recorded":
+            lines.append("Requirements you recorded (answer every line):")
+            for index, item in enumerate(checklist[:20], start=1):
+                lines.append(f"{index}. {item[:200]}")
+        elif checklist:
+            label = (
+                "You have not recorded the requirements yet: call save_checklist with these lines"
+                " (amend them as you read the records), then write the deliverable:"
+                if phase == "write"
+                else "Requirements from the task instruction - answer every line somewhere in the"
+                " deliverable and in your final message:"
+            )
+            lines.append(label)
+            for index, item in enumerate(checklist[:20], start=1):
+                lines.append(f"{index}. {item[:200]}")
+        else:
+            lines.append(
+                "You have not recorded the requirements yet: call save_checklist with every"
+                " deliverable requirement in the instruction, then answer each line."
+            )
     return "\n".join(lines)

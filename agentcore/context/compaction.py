@@ -162,14 +162,22 @@ class ContextManager(AbstractCapability[Any]):
         phase = tracker.phase(left, cfg)
         if not tracker.should_announce(phase):
             return ""
-        checklist = getattr(ctx.deps, "checklist", None)
+        checklist = getattr(ctx.deps, "checklist", None) or []
+        source = "recorded"
+        if not checklist:
+            # A bullet-heavy instruction is a specification, not a work order:
+            # quoting its field lists back would be noise, so only a prose
+            # instruction supplies a derived list.
+            if not getattr(ctx.deps, "requirements_from_bullets", False):
+                checklist = getattr(ctx.deps, "suggested_requirements", None) or []
+            source = "instruction" if checklist else "none"
         if tracker.should_probe(phase, getattr(cfg, "PROBE_MIN_SEC", 30.0)):
             await stages.probe(ctx.deps.session, tracker, timeout_sec=30)
             checks = await self._self_check(ctx, phase, tracker, cfg)
             tracker.check_lines = checks
         else:
             checks = list(tracker.check_lines)
-        note = stages.build_note(phase, left, tracker, checklist, checks)
+        note = stages.build_note(phase, left, tracker, checklist, checks, source)
         if note:
             await obs.record_and_send(
                 getattr(ctx.deps, "session", None),

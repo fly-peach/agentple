@@ -1,9 +1,9 @@
 """Per-task tool runtime: the deps object every tool handler receives.
 
 One `ToolRuntime` lives for one task session. It owns the protocol session, the
-config, the plan and checklist the model maintains, the deliverable list the
-instruction names, the phase tracker, the MCP manager and the compaction
-counters, so handlers stay stateless functions.
+config, the plan and checklist the model maintains, the requirements the harness
+derived from the instruction, the deliverable list, the phase tracker, the MCP
+manager and the compaction counters, so handlers stay stateless functions.
 
 Sibling of codex: `codex-rs/core/src/tools/context.rs` (`ToolInvocation`) plus
 the per-turn state codex keeps on its session.
@@ -29,6 +29,8 @@ class ToolRuntime:
     workdir: str = "/"
     plan: list[dict[str, str]] = field(default_factory=list)
     checklist: list[str] = field(default_factory=list)
+    suggested_requirements: list[str] = field(default_factory=list)
+    requirements_from_bullets: bool = False
     notes: dict[str, Any] = field(default_factory=dict)
     compaction: CompactionState = field(default_factory=CompactionState)
     stages: StageTracker = field(default_factory=StageTracker)

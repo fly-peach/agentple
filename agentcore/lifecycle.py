@@ -20,6 +20,7 @@ from pydantic_ai.capabilities import RetryOnModelErrors
 from pydantic_ai.usage import UsageLimits
 
 from . import config, provider, tools
+from .context import requirements as requirements_mod
 from .context import stages as stages_mod
 from .context.compaction import ContextManager
 from .prompts import instructions as prompt_text
@@ -125,6 +126,8 @@ async def run_agent(session: taskbridge.Session) -> str:
     runtime.stages.deliverables = stages_mod.extract_deliverables(
         session.instruction, runtime.workdir
     )
+    runtime.suggested_requirements = requirements_mod.extract(session.instruction)
+    runtime.requirements_from_bullets = requirements_mod.uses_bullets(session.instruction)
     if left is not None and left <= 10:
         return session.final_message or "The time limit was reached before any work could be done."
 
