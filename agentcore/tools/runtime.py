@@ -31,6 +31,7 @@ class ToolRuntime:
     checklist: list[str] = field(default_factory=list)
     suggested_requirements: list[str] = field(default_factory=list)
     requirements_from_bullets: bool = False
+    needs_record_audit: bool = False
     notes: dict[str, Any] = field(default_factory=dict)
     compaction: CompactionState = field(default_factory=CompactionState)
     stages: StageTracker = field(default_factory=StageTracker)

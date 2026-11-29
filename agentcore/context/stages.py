@@ -196,6 +196,20 @@ class StageTracker:
         """
         return phase in ("build", "write", "verify", "final") and bool(self.deliverables)
 
+    def should_audit(self, phase: str) -> bool:
+        """Whether this phase should ask for the record inventory.
+
+        Announced once at the write phase and once at the verify phase: repeated
+        every request it would crowd out the work.
+        """
+        if phase not in ("write", "verify", "final"):
+            return False
+        key = "audit:" + ("verify" if phase in ("verify", "final") else "write")
+        if key in self.announced:
+            return False
+        self.announced.append(key)
+        return True
+
     def should_probe(
         self, phase: str, min_sec: float = 30.0, now: float | None = None
     ) -> bool:
@@ -283,6 +297,7 @@ def build_note(
     checklist: list[str] | None = None,
     checks: list[str] | None = None,
     checklist_source: str = "recorded",
+    audit: str = "",
 ) -> str:
     """Renders the phase directive appended to the request."""
     directive = _DIRECTIVE.get(phase, "")
@@ -306,6 +321,8 @@ def build_note(
     if checks:
         lines.append("Self-check (the harness inspected and, for scripts, ran them):")
         lines.extend(checks)
+    if audit:
+        lines.append(audit)
     if phase in ("write", "verify", "final"):
         if checklist and checklist_source == "recorded":
             lines.append("Requirements you recorded (answer every line):")

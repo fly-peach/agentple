@@ -77,6 +77,10 @@ requirements.txt      # pinned runtime deps
   the write boundary it demands a complete rough file before more exploration, and at the verify
   boundary it restates the checklist the model saved. This is model-independent: the probe is a real
   `exec`, not a suggestion.
+- **Record-absence audit**: when the instruction turns on a governing procedure, standard or checklist,
+  the write phase asks for an inventory of every record that procedure names, each marked present /
+  absent / only-as-output, with what would close it. The criteria no model earned on the dev set were
+  exactly those negative findings.
 - **Self-checking**: `save_checklist` keeps the requirements in the harness, `verify_deliverable`
   inspects the real file (zip entries, DOCX headings, XLSX sheets, IFC schema, PDF pages) so the
   agent checks what it produced instead of trusting its own success message.
@@ -108,6 +112,10 @@ defaults suit a six-hour task:
 | `STAGE_VERIFY_AT` | 0.75 | Budget fraction at which the checklist is restated and verified |
 | `STAGE_FINAL_AT` | 0.90 | Budget fraction at which exploring stops |
 | `PROBE_MIN_SEC` | 30 | Re-probe interval while the final phase repeats |
+| `REQUIREMENTS` | 1 | Inject the requirement list derived from a prose instruction |
+| `REQUIREMENTS_MIN` | 4 | Shortest derived list worth injecting (a short one narrows the model) |
+| `RECORD_AUDIT` | 1 | Require a record inventory (present/absent/only-as-output) when the instruction turns on a procedure |
+| `CHECK_RUN_PY` | 1 | Execute a Python deliverable in a scratch directory during the self-check |
 | `LOG_STEPS` | 1 | One JSON line per model/tool/phase event on stderr and on the protocol |
 | `MAX_TASK_SEC` | *(unset)* | Self-imposed cap for fast local iteration |
 

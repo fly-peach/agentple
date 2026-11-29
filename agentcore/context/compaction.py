@@ -27,6 +27,7 @@ from pydantic_ai.messages import ModelRequest, UserPromptPart
 from .. import check as check_mod
 from .. import config, obs, usage as usage_mod
 from ..prompts import instructions
+from . import audit as audit_mod
 from . import budget as budget_mod
 from . import estimate, history, stages
 
@@ -181,7 +182,16 @@ class ContextManager(AbstractCapability[Any]):
             tracker.check_lines = checks
         else:
             checks = list(tracker.check_lines)
-        note = stages.build_note(phase, left, tracker, checklist, checks, source)
+        audit_text = ""
+        if (
+            getattr(cfg, "RECORD_AUDIT", True)
+            and getattr(ctx.deps, "needs_record_audit", False)
+            and tracker.should_audit(phase)
+        ):
+            audit_text = audit_mod.block(phase)
+        note = stages.build_note(
+            phase, left, tracker, checklist, checks, source, audit_text
+        )
         if note:
             await obs.record_and_send(
                 getattr(ctx.deps, "session", None),
@@ -192,6 +202,7 @@ class ContextManager(AbstractCapability[Any]):
                 stale=len(tracker.stale),
                 requirements=len(checklist),
                 requirements_source=source,
+                audit=bool(audit_text),
                 steps=getattr(getattr(ctx.deps, "compaction", None), "steps", None),
             )
         return note
