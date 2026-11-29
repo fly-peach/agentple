@@ -10,6 +10,9 @@ token/wall-clock budget it is reminded of, and automatic context compaction.
 
 ## Layout
 
+How a task actually runs, end to end (kit → containers → protocol → tools →
+verifier → judge), and which file owns which step: [`docs/EXECUTION.md`](docs/EXECUTION.md).
+
 The module split mirrors `codex-rs/core`:
 
 ```
