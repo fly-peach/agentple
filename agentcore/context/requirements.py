@@ -31,7 +31,15 @@ _IMPERATIVE = re.compile(
     r"^(tell|give|state|say|include|list|determine|establish|identify|issue|provide|record|log|"
     r"open|return|save|file|draft|write|produce|calculate|compute|design|verify|check|show|report|"
     r"attach|prepare|build|create|generate|submit|make|use|keep|name|quote|explain|describe|"
-    r"for each|then|also|if|when|unless|every|each)\b",
+    r"for each|then|also|if|when|unless|every|each|settle|work|adopt|address|consider|review|read|"
+    r"ensure|confirm|document|define|evaluate|decide|compare|recommend|quote|cite|estimate|size|"
+    r"add|note|flag|call out|give me|tell me|two|both|all|the memo|the answer)\b",
+    re.IGNORECASE,
+)
+
+# A statement of need is a requirement even when it is not an imperative.
+_NEED = re.compile(
+    r"\b(i need|we need|i want|need to know|needs? to|must|shall|required?|has to|have to)\b",
     re.IGNORECASE,
 )
 
@@ -97,8 +105,7 @@ def extract(instruction: str, limit: int = 16) -> list[str]:
     if bullets:
         chosen = bullets
     else:
-        lead: list[str] = []
-        other: list[str] = []
+        chosen = []
         for line in lines:
             if _HEADING.match(line) or not line.strip():
                 continue
@@ -106,10 +113,11 @@ def extract(instruction: str, limit: int = 16) -> list[str]:
                 if not _is_requirement(sentence):
                     continue
                 stripped = sentence.strip()
-                (lead if _IMPERATIVE.match(stripped) else other).append(stripped)
-        # Deliverable instructions first; background sentences only if there are
-        # too few of them to fill a checklist.
-        chosen = lead + other if len(lead) < 3 else lead
+                # Deliverable instructions and statements of need only: a
+                # background sentence that merely mentions an obligation
+                # ("she wrote to us asking us to energize...") is not one.
+                if _IMPERATIVE.match(stripped) or _NEED.search(stripped):
+                    chosen.append(stripped)
 
     out: list[str] = []
     seen: set[str] = set()
