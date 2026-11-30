@@ -108,6 +108,27 @@ class PhaseHookTest(unittest.TestCase):
         self.assertIn("Self-check", first)
         self.assertIn("out.doc: ok", first)
 
+    def test_self_check_runs_from_the_write_phase(self):
+        # A run that never reaches verify (short local budgets) must still be
+        # told what is wrong with the file it just wrote.
+        runtime = self.runtime
+        checks = {"count": 0}
+
+        async def counting_exec(command, timeout_sec=120):
+            if "agentple_check.py" in command:
+                checks["count"] += 1
+                return {
+                    "exit_code": 0,
+                    "output": json.dumps({"path": "/filesystem/out.doc", "verdict": "ok"}),
+                }
+            return {"exit_code": 0, "output": "120 /filesystem/out.doc\n"}
+
+        runtime.session.exec = counting_exec
+        note = last_note(self.hook(40.0))  # 60% of a 100 s budget: the write phase
+        self.assertIn("[phase write]", note)
+        self.assertEqual(checks["count"], 1)
+        self.assertIn("Self-check", note)
+
     def test_survey_phase_is_announced_once(self):
         first = last_note(self.hook(99.0))
         second = last_note(self.hook(98.0))

@@ -291,9 +291,11 @@ class ContextManager(AbstractCapability[Any]):
 
         This is what turns a broken deliverable into a line the model can act on:
         the harness runs a script deliverable the way the grader will and quotes
-        the failure, instead of leaving the model to trust its own summary.
+        the failure, instead of leaving the model to trust its own summary. It
+        runs from the write phase on, so a run that never reaches verify still
+        gets told what is wrong.
         """
-        if phase not in ("verify", "final") or not tracker.present:
+        if phase not in ("write", "verify", "final") or not tracker.present:
             return []
         paths = tracker.present[: int(getattr(cfg, "CHECK_MAX_PATHS", 4))]
         results, failure = await check_mod.run(
