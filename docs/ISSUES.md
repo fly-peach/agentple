@@ -146,3 +146,34 @@ combined_score      = 0.018
 
 `dev_run.sh start` 会先删掉上一次的 out 目录，所以**每批要用不同的 out**（或跑完立刻归档），
 否则前一批 trace 会被覆盖（第一批就是这样丢的，分数仍在上面这张表里）。
+
+## 9. 已实施：schema 门、IFC 结构门、约束自检脚本（附实测）
+
+对应第 8 节那三条缺口，都已落地（commit `1386b5d`、`5195fc6`、`6d93fca`）：
+
+| 能力 | 位置 | 行为 |
+|---|---|---|
+| IFC 结构门 | `check.py` 的 `.ifc` 分支 | 报 `IfcProject/IfcSite/IfcBuilding/IfcBuildingStorey` 计数，缺任一项 → `FAILED: the model has no IfcBuilding …` |
+| 归档成员表 | `check.py` 的 `.zip` 分支 | 读出每个 CSV/JSON 的**列名与数据行数**；所有表都空 → `SUSPECT: every table in the archive is empty` |
+| 约束自检脚本 | `context/constraints.py` + `check.run(selfcheck_paths=…)` | 指令里出现 ≥3 个带单位的数值 + ≥2 个约束词时，write 阶段要求模型把每条限制写成 `output/.selfcheck.py`（打印 `measured=… limit=… PASS/FAIL`，有 FAIL 就非零退出）；harness 在 write/verify/final 阶段**自己跑这个脚本**并把结果写进注记 |
+| 交付物缩水告警 | `context/stages.py` | 记住每个交付物出现过的最大字节数；后续小于一半且原文件 >4 KB → 注记里点名（防止把好文件覆盖成 stub） |
+| 自检提前到 write | `compaction._self_check` | 原来只在 verify/final 触发（本地 900 s 预算根本到不了），现在 write 阶段就开始 |
+
+### 实测（deepseek-v4.1-flash，生产阶段阈值 50/75/90%）
+
+| 任务 | 改前 | 改后 | 说明 |
+|---|---|---|---|
+| `roof-deck-design` | 0.018 | **0.084** | `mean_p` 0.214 → 0.458；`hard_pass_rate` 仍 0（还没全过） |
+| `wind-diaphragm-shear` | 0.020 | **0.047** | 同为 checks 类 |
+| `fire-test-validation-memo` | 0.760 | （未受影响的 rubric 任务） | 审计流程 |
+
+结论：checks 类的分数主要由 `p`（约束满足率）决定，把"逐条核对约束"写进流程后 p 翻倍；`G`（全部硬约束通过）
+仍未达到，这是下一层难点——需要模型自己写出可执行的约束检查并在交付前迭代。
+
+### 两个必须记住的实验陷阱
+
+1. **压缩阶段阈值只能验机制，不能看分数**：`STAGE_FINAL_AT=0.50` 会让模型在半程就被告知"停止探索"，
+   `roof-deck-design` 因此从 0.084 掉到 0.008。分数对比必须用生产阈值（`run_agentple_ds_on.sh`）。
+2. **最终交付物可能与自检时不同**：`data-center-site-model` 最后留下的 `model.ifc` 只有 1098 字节、
+   一个 IFC 实体都没有，而自检当时报的是 ok——模型在最后一次检查之后把它覆盖了。所以有了"缩水告警"，
+   但**真正保险的是在 final 阶段反复自检**（生产预算下 final 是最后 10%，每 30 s 一次）。
