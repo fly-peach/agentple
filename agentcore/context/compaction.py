@@ -28,6 +28,7 @@ from .. import check as check_mod
 from .. import config, obs, usage as usage_mod
 from ..prompts import instructions
 from . import audit as audit_mod
+from . import constraints as constraints_mod
 from . import budget as budget_mod
 from . import estimate, history, stages
 
@@ -189,8 +190,15 @@ class ContextManager(AbstractCapability[Any]):
             and tracker.should_audit(phase)
         ):
             audit_text = audit_mod.block(phase)
+        constraints_text = ""
+        if (
+            getattr(cfg, "CONSTRAINT_PASS", True)
+            and getattr(ctx.deps, "needs_constraints", False)
+            and tracker.should_constraints(phase)
+        ):
+            constraints_text = constraints_mod.block(phase)
         note = stages.build_note(
-            phase, left, tracker, checklist, checks, source, audit_text
+            phase, left, tracker, checklist, checks, source, audit_text, constraints_text
         )
         if note:
             await obs.record_and_send(
@@ -203,6 +211,7 @@ class ContextManager(AbstractCapability[Any]):
                 requirements=len(checklist),
                 requirements_source=source,
                 audit=bool(audit_text),
+                constraints=bool(constraints_text),
                 steps=getattr(getattr(ctx.deps, "compaction", None), "steps", None),
             )
         return note
@@ -293,6 +302,9 @@ class ContextManager(AbstractCapability[Any]):
             paths,
             run_python=bool(getattr(cfg, "CHECK_RUN_PY", True)),
             timeout_sec=int(getattr(cfg, "CHECK_TIMEOUT", 90)),
+            selfcheck_paths=check_mod.selfcheck_candidates(
+                getattr(ctx.deps, "workdir", "/") or "/", paths
+            ),
         )
         if failure:
             return [failure]

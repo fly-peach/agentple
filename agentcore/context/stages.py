@@ -210,6 +210,16 @@ class StageTracker:
         self.announced.append(key)
         return True
 
+    def should_constraints(self, phase: str) -> bool:
+        """Whether this phase should carry the numeric-constraint directive."""
+        if phase not in ("write", "verify", "final"):
+            return False
+        key = "constraints:" + ("verify" if phase in ("verify", "final") else "write")
+        if key in self.announced:
+            return False
+        self.announced.append(key)
+        return True
+
     def should_probe(
         self, phase: str, min_sec: float = 30.0, now: float | None = None
     ) -> bool:
@@ -298,6 +308,7 @@ def build_note(
     checks: list[str] | None = None,
     checklist_source: str = "recorded",
     audit: str = "",
+    constraints: str = "",
 ) -> str:
     """Renders the phase directive appended to the request."""
     directive = _DIRECTIVE.get(phase, "")
@@ -323,6 +334,8 @@ def build_note(
         lines.extend(checks)
     if audit:
         lines.append(audit)
+    if constraints:
+        lines.append(constraints)
     if phase in ("write", "verify", "final"):
         if checklist and checklist_source == "recorded":
             lines.append("Requirements you recorded (answer every line):")

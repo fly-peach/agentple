@@ -21,6 +21,7 @@ from pydantic_ai.usage import UsageLimits
 
 from . import config, provider, tools
 from .context import audit as audit_mod
+from .context import constraints as constraints_mod
 from .context import requirements as requirements_mod
 from .context import stages as stages_mod
 from .context.compaction import ContextManager
@@ -130,6 +131,7 @@ async def run_agent(session: taskbridge.Session) -> str:
     runtime.suggested_requirements = requirements_mod.extract(session.instruction)
     runtime.requirements_from_bullets = requirements_mod.uses_bullets(session.instruction)
     runtime.needs_record_audit = audit_mod.needs_audit(session.instruction)
+    runtime.needs_constraints = constraints_mod.needs_constraint_pass(session.instruction)
     if left is not None and left <= 10:
         return session.final_message or "The time limit was reached before any work could be done."
 

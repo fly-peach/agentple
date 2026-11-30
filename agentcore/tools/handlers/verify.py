@@ -39,12 +39,14 @@ async def verify_deliverable(
     if not wanted:
         return "error: give at least one path to verify"
 
+    chosen = wanted[: rt.cfg.CHECK_MAX_PATHS]
     results, failure = await check.run(
         rt.session,
         rt,
-        wanted[: rt.cfg.CHECK_MAX_PATHS],
+        chosen,
         run_python=run_python and rt.cfg.CHECK_RUN_PY,
         timeout_sec=rt.cfg.CHECK_TIMEOUT,
+        selfcheck_paths=check.selfcheck_candidates(getattr(rt, "workdir", "/") or "/", chosen),
     )
     if failure:
         return failure

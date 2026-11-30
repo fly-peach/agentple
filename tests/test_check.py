@@ -63,6 +63,91 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(len(check.verdict_lines(results, limit=4)), 4)
 
 
+class SelfCheckScriptTest(unittest.TestCase):
+    def test_candidates_cover_the_workdir_and_each_deliverable_folder(self):
+        found = check.selfcheck_candidates("/app/files/job", ["/app/files/job/output/submission.zip"])
+        self.assertEqual(found[0], "/app/files/job/.selfcheck.py")
+        self.assertIn("/app/files/job/output/.selfcheck.py", found)
+        self.assertEqual(len(found), len(set(found)))
+
+    def test_candidates_prefer_output_first_for_the_model(self):
+        found = check.selfcheck_candidates("/w", ["/w/output/model.ifc"])
+        self.assertIn("/w/output/.selfcheck.py", found)
+        self.assertIn("/w/.selfcheck.py", found)
+
+    def test_command_passes_the_scripts_to_the_checker(self):
+        command = check.command(
+            ["/w/output/model.ifc"], run_python=True, timeout_sec=30,
+            selfcheck_paths=["/w/output/.selfcheck.py"],
+        )
+        self.assertIn("--selfcheck", command)
+        self.assertIn("/w/output/.selfcheck.py", command)
+        self.assertIn("--run", command)
+
+    def test_command_without_scripts_has_no_flag(self):
+        self.assertNotIn("--selfcheck", check.command(["/a.zip"], False, 30))
+
+    def test_run_sends_the_script_flags(self):
+        runtime = make_runtime(FakeSession(files={"/w/output/model.ifc": b"x"}))
+        commands: list[str] = []
+
+        async def fake_exec(command, timeout_sec=120):
+            commands.append(command)
+            return {"exit_code": 0, "output": result("/w/output/model.ifc")}
+
+        runtime.session.exec = fake_exec
+        results, failure = asyncio.run(
+            check.run(
+                runtime.session, runtime, ["/w/output/model.ifc"], run_python=False,
+                selfcheck_paths=["/w/output/.selfcheck.py"],
+            )
+        )
+        self.assertIsNone(failure)
+        self.assertEqual(len(results), 1)
+        self.assertIn("--selfcheck", commands[0])
+
+    def test_a_script_verdict_is_rendered_as_pass_or_fail(self):
+        lines = check.verdict_lines([
+            {
+                "kind": "selfcheck-script",
+                "path": "/w/output/.selfcheck.py",
+                "ok": False,
+                "exit_code": 1,
+                "tail": "headroom: measured=2400 limit=2600 FAIL",
+            }
+        ])
+        self.assertIn("selfcheck script: FAIL", lines[0])
+        self.assertIn("headroom", lines[0])
+
+    def test_a_passing_script_is_rendered_as_pass(self):
+        lines = check.verdict_lines([
+            {"kind": "selfcheck-script", "path": "/w/.selfcheck.py", "ok": True, "exit_code": 0, "tail": ""}
+        ])
+        self.assertIn("selfcheck script: PASS", lines[0])
+
+    def test_wrong_arguments_return_before_running_anything(self):
+        runtime = make_runtime(FakeSession())
+        results, failure = asyncio.run(
+            check.run(runtime.session, runtime, [], run_python=False, selfcheck_paths=[])
+        )
+        self.assertEqual((results, failure), ([], None))
+
+    def test_only_scripts_run_when_no_deliverable_is_named(self):
+        runtime = make_runtime(FakeSession(files={"/w/.selfcheck.py": b"print(1)"}))
+        commands: list[str] = []
+
+        async def fake_exec(command, timeout_sec=120):
+            commands.append(command)
+            return {"exit_code": 0, "output": result("/w/.selfcheck.py", kind="selfcheck-script", ok=True)}
+
+        runtime.session.exec = fake_exec
+        results, failure = asyncio.run(
+            check.run(runtime.session, runtime, [], run_python=False, selfcheck_paths=["/w/.selfcheck.py"])
+        )
+        self.assertIsNone(failure)
+        self.assertIn("--selfcheck", commands[0])
+
+
 class InstallTest(unittest.TestCase):
     def test_script_is_installed_once(self):
         runtime = make_runtime(FakeSession())

@@ -84,6 +84,9 @@ REQUIREMENTS_MIN: int = _int("REQUIREMENTS_MIN", 4)
 # Record-absence audit: when the instruction turns on a governing procedure,
 # require an inventory of the records it names, each marked present/absent.
 RECORD_AUDIT: bool = os.environ.get("RECORD_AUDIT", "1").strip() not in ("", "0", "false")
+# Numeric-constraint pass: ask the agent to encode the limits as output/.selfcheck.py,
+# which the harness then runs itself at the verify phase.
+CONSTRAINT_PASS: bool = os.environ.get("CONSTRAINT_PASS", "1").strip() not in ("", "0", "false")
 # While the final phase repeats, re-probe the deliverables at most this often.
 PROBE_MIN_SEC: float = _float("PROBE_MIN_SEC", 30.0)
 # Self-check at the verify phase: inspect each deliverable, and run a script one

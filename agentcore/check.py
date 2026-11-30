@@ -35,9 +35,92 @@ import tempfile
 import traceback
 
 RUN = "--run" in sys.argv[1:]
-PATHS = [argument for argument in sys.argv[1:] if not argument.startswith("--")]
+RAW = sys.argv[1:]
+SCRIPTS = [RAW[i + 1] for i, a in enumerate(RAW[:-1]) if a == "--selfcheck"]
+SKIP = set(SCRIPTS)
+PATHS = [a for a in RAW if not a.startswith("--") and a not in SKIP]
 RUN_TIMEOUT = int(os.environ.get("AGENTPLE_CHECK_TIMEOUT", "90"))
 STDERR_CHARS = 900
+
+
+TEXT_MEMBERS = (".csv", ".json", ".md", ".txt")
+MAX_SUMMARY_MEMBERS = 8
+
+
+def member_summary(archive, names):
+    """Columns and row counts for the readable members of an archive."""
+    import csv
+    import io
+    import json
+
+    summary = []
+    data_members = [n for n in names if n.lower().endswith((".csv", ".json"))]
+    for name in data_members[:MAX_SUMMARY_MEMBERS]:
+        entry = {"name": name}
+        try:
+            raw = archive.read(name).decode("utf-8", "replace")
+        except Exception as exc:
+            entry["error"] = f"{type(exc).__name__}: {exc}"
+            summary.append(entry)
+            continue
+        try:
+            if name.lower().endswith(".json"):
+                data = json.loads(raw)
+                entry["json_type"] = type(data).__name__
+                if isinstance(data, dict):
+                    entry["keys"] = sorted(data)[:12]
+                elif isinstance(data, list):
+                    entry["items"] = len(data)
+                entry["data_rows"] = 1 if data else 0
+            elif name.lower().endswith(".csv"):
+                rows = list(csv.reader(io.StringIO(raw)))
+                entry["data_rows"] = max(0, len(rows) - 1)
+                entry["columns"] = rows[0][:20] if rows else []
+                if len(entry["columns"]) < 2:
+                    entry["note"] = "fewer than two columns: is the delimiter right?"
+            else:
+                entry["lines"] = raw.count("\n")
+                entry["data_rows"] = 0 if not raw.strip() else 1
+        except Exception as exc:
+            entry["error"] = f"{type(exc).__name__}: {exc}"
+        summary.append(entry)
+    return summary
+
+
+def run_scripts(paths):
+    """Runs each path the agent wrote for itself, returning exit code and tail."""
+    import os
+    import subprocess
+    import sys
+    import tempfile
+
+    results = []
+    for path in paths:
+        if not os.path.exists(path):
+            continue
+        scratch = tempfile.mkdtemp(prefix="agentple-selfcheck-")
+        try:
+            completed = subprocess.run(
+                [sys.executable, path],
+                cwd=os.path.dirname(path) or scratch,
+                capture_output=True,
+                text=True,
+                timeout=RUN_TIMEOUT,
+            )
+        except subprocess.TimeoutExpired:
+            results.append({"path": path, "ok": False, "error": f"timed out after {RUN_TIMEOUT} s"})
+            continue
+        except Exception as exc:
+            results.append({"path": path, "ok": False, "error": f"{type(exc).__name__}: {exc}"})
+            continue
+        tail = (completed.stdout or "") + (completed.stderr or "")
+        results.append({
+            "path": path,
+            "ok": completed.returncode == 0,
+            "exit_code": completed.returncode,
+            "tail": tail.strip()[-STDERR_CHARS:],
+        })
+    return results
 
 
 def describe(path):
@@ -61,10 +144,15 @@ def describe(path):
                 out["zip_entries"] = len(names)
                 out["zip_ok"] = archive.testzip() is None
                 out["first_entries"] = names[:25]
+                out["members"] = member_summary(archive, names)
                 if not names:
                     out["verdict"] = "FAILED: the archive has no entries"
                 elif not out["zip_ok"]:
                     out["verdict"] = "FAILED: the archive is corrupt"
+                else:
+                    tables = [m for m in out["members"] if m["name"].lower().endswith((".csv", ".json"))]
+                    if tables and all(m.get("data_rows") == 0 for m in tables):
+                        out["verdict"] = "SUSPECT: every table in the archive is empty"
         elif ext == ".docx":
             try:
                 from docx import Document
@@ -110,8 +198,20 @@ def describe(path):
             out["schema"] = model.schema
             out["products"] = len(model.by_type("IfcProduct"))
             out["property_sets"] = len(model.by_type("IfcPropertySet"))
+            structure = {
+                name: len(model.by_type(name))
+                for name in ("IfcProject", "IfcSite", "IfcBuilding", "IfcBuildingStorey")
+            }
+            out["structure"] = structure
             if not out["products"]:
                 out["verdict"] = "FAILED: the model has no IfcProduct"
+            else:
+                missing = [name for name, count in structure.items() if not count]
+                if missing:
+                    out["verdict"] = (
+                        "FAILED: the model has no " + ", ".join(missing)
+                        + " (a spatial structure is required)"
+                    )
         elif ext == ".pdf":
             try:
                 import pdfplumber
@@ -196,6 +296,11 @@ for argument in PATHS:
         print(json.dumps(describe(argument), ensure_ascii=False, default=str))
     except Exception:
         print(json.dumps({"path": argument, "verdict": "FAILED to inspect", "error": traceback.format_exc()[-STDERR_CHARS:]}))
+
+if SCRIPTS:
+    for script_result in run_scripts(SCRIPTS):
+        script_result["kind"] = "selfcheck-script"
+        print(json.dumps(script_result, ensure_ascii=False, default=str))
 '''
 
 
@@ -213,12 +318,21 @@ async def install(session: Any, runtime: Any) -> str | None:
     return None
 
 
-def command(paths: list[str], run_python: bool, timeout_sec: int) -> str:
-    """Builds the shell command that inspects `paths`."""
+def command(
+    paths: list[str],
+    run_python: bool,
+    timeout_sec: int,
+    selfcheck_paths: list[str] | None = None,
+) -> str:
+    """Builds the shell command that inspects `paths` and runs self-check scripts."""
     quoted = " ".join(_quote(path) for path in paths)
     flag = "--run " if run_python else ""
+    scripts = "".join(
+        f"--selfcheck {_quote(path)} " for path in (selfcheck_paths or [])
+    )
     return (
-        f"AGENTPLE_CHECK_TIMEOUT={int(timeout_sec)} python3 {SCRIPT_PATH} {flag}{quoted}"
+        f"AGENTPLE_CHECK_TIMEOUT={int(timeout_sec)} python3 {SCRIPT_PATH} "
+        f"{flag}{scripts}{quoted}"
     )
 
 
@@ -242,6 +356,25 @@ def parse(output: str) -> list[dict[str, Any]]:
     return results
 
 
+SELFCHECK_NAME = ".selfcheck.py"
+
+
+def selfcheck_candidates(workdir: str, paths: list[str]) -> list[str]:
+    """Paths where the agent may have written its own constraint checker."""
+    import os
+
+    candidates: list[str] = []
+    for folder in [workdir, os.path.join(workdir, "output")]:
+        candidates.append(os.path.join(folder, SELFCHECK_NAME))
+    for path in paths:
+        candidates.append(os.path.join(os.path.dirname(path) or workdir, SELFCHECK_NAME))
+    seen: list[str] = []
+    for candidate in candidates:
+        if candidate not in seen:
+            seen.append(candidate)
+    return seen
+
+
 def failures(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The results that are not simply ok."""
     return [result for result in results if result.get("verdict", "ok") != "ok"]
@@ -253,6 +386,11 @@ def verdict_lines(results: list[dict[str, Any]], limit: int = 4) -> list[str]:
 
     lines: list[str] = []
     for result in results[:limit]:
+        if result.get("kind") == "selfcheck-script":
+            state = "PASS" if result.get("ok") else "FAIL"
+            tail = str(result.get("tail") or "").replace("\n", " | ")[-220:]
+            lines.append(f"selfcheck script: {state} (exit {result.get('exit_code')}) {tail}".strip())
+            continue
         name = os.path.basename(result.get("path", "?"))
         verdict = str(result.get("verdict", "ok"))
         if len(verdict) > 300:
@@ -267,16 +405,18 @@ async def run(
     paths: list[str],
     run_python: bool,
     timeout_sec: int = 90,
+    selfcheck_paths: list[str] | None = None,
 ) -> tuple[list[dict[str, Any]], str | None]:
-    """Inspects `paths` inside the container; never raises."""
-    if not paths:
+    """Inspects `paths` and runs the agent's own self-check scripts."""
+    if not paths and not selfcheck_paths:
         return [], None
     failure = await install(session, runtime)
     if failure:
         return [], failure
     try:
         result = await session.exec(
-            command(paths, run_python, timeout_sec), runtime.clamp_timeout(timeout_sec + 30)
+            command(paths, run_python, timeout_sec, selfcheck_paths),
+            runtime.clamp_timeout(timeout_sec + 30),
         )
     except taskbridge.Cancelled:
         raise
