@@ -100,3 +100,49 @@ bash ~/ple/env/dev_run.sh stop                # 中途停
 - 结果表：`~/ple/experiments/full-dev/results.json`、`export.json`
 - 单任务调试用 `bash ~/ple/env/run_task.sh <name> <task>`
 - 本机限制：4 GB 任务可跑，8 GB 可能 OOM，12 GB 跑不了（内存 7 GB）
+
+## 8. 第一批实测（本机，deepseek-v4.1-flash + 缺件审计，900 s 上限）
+
+分两批跑完 8 个任务，**全部 status ok、无崩溃、无 OOM**（8 GB 任务在本机也能跑）：
+
+| 任务 | 类型 | 秒 | 分数 | 失败原因 / 备注 |
+|---|---|---|---|---|
+| `fire-test-validation-memo` | rubric | 517 | **0.760** | 审计流程生效（此前同模型 0.615/0.649） |
+| `landscape-sheet-revision` | rubric | 219 | 0.104 | 文档内容不足 |
+| `data-hall-mep-routing` | checks | 499 | 0.000 | `ERR_CLASH`（几何硬冲突） |
+| `data-hall-mep-routing-offset` | checks | 308 | 0.000 | `ERR_CLASH` |
+| `data-center-site-model` | checks | 276 | 0.000 | `EXTRACTION_FAILED: no_buildings`（IFC 里没有 `IfcBuilding`） |
+| `wind-diaphragm-shear` | checks | 692 | 0.020 | 见下 |
+| `roof-deck-design` | checks | 223 | 0.018 | 见下 |
+| `division-26-specifications` | checks | 262 | 0.009 | 同类 |
+| `cooling-water-flush-plan` | checks | 357 | 0.025 | 同类 |
+
+### checks 类为什么只有 0.01–0.03：硬约束全破
+
+`roof-deck-design` 的 `metrics.json` 说明得很清楚：
+
+```
+mean_p              = 0.214   ← 只满足 21% 的约束
+hard_pass_rate      = 0.0     ← 没有任何一项设计通过全部硬约束 → G=0
+full_compliance_rate= 0.0
+mean_objective      = 0.0
+cost                = inf     ← 设计无效到算不出造价
+combined_score      = 0.018
+```
+
+按 `s = 0.4p + 0.6·G·O'`，**G=0 时上限就是 0.4×p**。所以 checks 类的第一优先级不是"优化目标"，
+而是"**先合规**"：p 和 G 上去之后 O' 才有意义。这一条修正了本文档第 2 节第 1 项的顺序。
+
+### 由此得到的三个具体缺口（都能自检，不需要看 grader）
+
+1. **IFC 结构门**：自检只看了 schema 和产品数量，没检查必需实体。`no_buildings` 一条一行代码就能查
+   （`by_type("IfcBuilding")`）。凡是交付 IFC 的任务都该查 `IfcProject/IfcSite/IfcBuilding/IfcStorey`。
+2. **交付物 schema 门**：这些任务要的是 `submission.zip` 里的 CSV/XLSX 台账（列名、单位、行键都有规定，
+   模板在任务的 `templates/` 里）。现在完全没校验 → p 只有 0.21。应在 verify 阶段解压、核对列名与行数。
+3. **让模型自写约束检查器**：硬约束（净高、间距、重叠 >2 mm、收敛误差）大多写在指令里。可加一条流程：
+   把读到的约束写成脚本、对自己的交付物跑一遍、把失败项贴回给模型。这比"再读一遍指令"有效得多。
+
+### 跑批的注意
+
+`dev_run.sh start` 会先删掉上一次的 out 目录，所以**每批要用不同的 out**（或跑完立刻归档），
+否则前一批 trace 会被覆盖（第一批就是这样丢的，分数仍在上面这张表里）。
