@@ -182,6 +182,42 @@ class ProbeTest(unittest.TestCase):
         self.assertEqual(runtime.stages.stale, [])
 
 
+class ShrinkTest(unittest.TestCase):
+    def test_a_shrunk_deliverable_is_named(self):
+        tracker = StageTracker(total_sec=1000.0, deliverables=["/a/model.ifc"])
+        tracker.best_sizes = {"/a/model.ifc": 300_000}
+        tracker.sizes = {"/a/model.ifc": 1098}
+        tracker.shrunk = ["/a/model.ifc"]
+        note = stages.build_note("write", 400.0, tracker)
+        self.assertIn("SHRANK", note)
+        self.assertIn("/a/model.ifc", note)
+
+    def test_a_growing_file_is_not_flagged(self):
+        tracker = StageTracker(total_sec=1000.0, deliverables=["/a/model.ifc"])
+        tracker.best_sizes = {"/a/model.ifc": 1000}
+        tracker.sizes = {"/a/model.ifc": 300_000}
+        tracker.shrunk = []
+        self.assertNotIn("SHRANK", stages.build_note("write", 400.0, tracker))
+
+
+class ProbeShrinkTest(unittest.TestCase):
+    def test_probe_records_a_shrink_after_a_larger_size(self):
+        import asyncio
+
+        runtime = make_runtime()
+        runtime.stages.deliverables = ["/a/model.ifc"]
+        runtime.stages.best_sizes = {"/a/model.ifc": 300_000}
+        sizes = iter(["1098 /a/model.ifc\n"])
+
+        async def fake_exec(command, timeout_sec=120):
+            return {"exit_code": 0, "output": next(sizes)}
+
+        runtime.session.exec = fake_exec
+        asyncio.run(stages.probe(runtime.session, runtime.stages))
+        self.assertEqual(runtime.stages.shrunk, ["/a/model.ifc"])
+        self.assertEqual(runtime.stages.best_sizes["/a/model.ifc"], 300_000)
+
+
 class NoteTest(unittest.TestCase):
     def test_note_names_missing_files(self):
         tracker = StageTracker(total_sec=1000.0, deliverables=["/a/out.zip"])

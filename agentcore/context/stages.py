@@ -150,6 +150,7 @@ class StageTracker:
     last_probe_at: float = 0.0
     probes: int = 0
     check_lines: list[str] = field(default_factory=list)
+    best_sizes: dict[str, int] = field(default_factory=dict)
 
     def elapsed_fraction(self, left: float | None) -> float | None:
         """Fraction of the task budget already spent, or None when unknown."""
@@ -288,6 +289,13 @@ async def probe(session: Any, tracker: StageTracker, timeout_sec: int = 30) -> N
     present, sizes = parse_probe(result.get("output") or "")
     tracker.present = present
     tracker.sizes = sizes
+    tracker.shrunk = [
+        path
+        for path, size in sizes.items()
+        if tracker.best_sizes.get(path, 0) >= 4096 and size < tracker.best_sizes[path] / 2
+    ]
+    for path, size in sizes.items():
+        tracker.best_sizes[path] = max(size, tracker.best_sizes.get(path, 0))
     tracker.missing = [path for path in tracker.deliverables if path not in present]
     if tracker.baseline is None:
         tracker.baseline = dict(sizes)
@@ -320,6 +328,11 @@ def build_note(
         lines.append("Not on disk yet: " + ", ".join(tracker.missing))
     elif tracker.present and phase in ("write", "verify", "final"):
         lines.append("On disk: " + ", ".join(tracker.present))
+    if getattr(tracker, "shrunk", None) and phase in ("write", "verify", "final"):
+        lines.append(
+            "These files SHRANK since you wrote them (did the last write overwrite the real "
+            "content with a stub?): " + ", ".join(tracker.shrunk)
+        )
     if tracker.stale and phase in ("write", "verify", "final"):
         lines.append(
             "Unchanged since the run started (still the stub the task shipped?): "
