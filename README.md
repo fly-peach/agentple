@@ -46,6 +46,7 @@ agentcore/
       plan.py         # update_plan (step + status)                   (codex: handlers/plan*.rs)
       checklist.py    # save_checklist: the requirements list
       verify.py       # verify_deliverable: structural self-check
+      selfcheck.py    # save_selfcheck: write and run the agent own constraint checker
       summary.py      # set_summary (PLE-specific)
       window.py       # get_context_remaining / new_context_window    (codex: handlers/get_context_remaining*.rs)
       mcp.py          # mcp_list_servers / list_tools / search / call (codex: handlers/mcp.rs, tool_search*.rs)

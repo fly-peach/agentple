@@ -16,6 +16,7 @@ from .handlers import (
     mcp,
     patch,
     plan,
+    selfcheck,
     shell,
     summary,
     verify,
@@ -33,6 +34,7 @@ PLAN_TOOLS = (
     "apply_patch",
     "update_plan",
     "save_checklist",
+    "save_selfcheck",
     "set_summary",
     "verify_deliverable",
     "get_context_remaining",
@@ -94,6 +96,12 @@ def build_tools(runtime: ToolRuntime) -> list[Any]:
             takes_ctx=True,
             name="save_checklist",
             description=checklist.CHECKLIST_DESCRIPTION,
+        ),
+        Tool(
+            selfcheck.save_selfcheck,
+            takes_ctx=True,
+            name="save_selfcheck",
+            description=selfcheck.SAVE_SELFCHECK_DESCRIPTION,
         ),
         Tool(
             summary.set_summary,

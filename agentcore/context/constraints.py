@@ -29,8 +29,9 @@ _OBLIGATION = re.compile(
 )
 
 _WRITE_BLOCK = """[constraints] This answer is graded against numeric limits and an objective. Before you finish:
-1. Write `output/.selfcheck.py`: it reads your deliverable and prints one line per limit the instruction
-   states, as `name: measured=… limit=… PASS/FAIL`, and exits non-zero if any FAIL.
+1. Call `save_selfcheck(script=…)` with a script that reads your deliverable and prints one line per
+   limit the instruction states, as `name: measured=… limit=… PASS/FAIL`, exiting non-zero if any FAIL.
+   The tool writes `output/.selfcheck.py` and runs it, so you see the failures immediately.
 2. Run it, fix every FAIL, and run it again. A design that breaks one hard limit is capped at a fraction of
    the score, however good the rest is.
 3. Only once every hard limit passes, improve the objective (cost, length, material, count) while keeping
@@ -39,7 +40,7 @@ The harness runs `output/.selfcheck.py` itself at the verify phase, so a FAIL it
 will see again. Measure with code, never by eye."""
 
 _VERIFY_BLOCK = (
-    "[constraints] Before you finish: run `output/.selfcheck.py`, make every hard limit PASS, and only "
+    "[constraints] Before you finish: run your self-check (`save_selfcheck`), make every hard limit PASS, and only "
     "then improve the objective. Report the measured value against each limit in your final message."
 )
 

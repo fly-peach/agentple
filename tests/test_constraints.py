@@ -34,7 +34,7 @@ class TriggerTest(unittest.TestCase):
 class BlockTest(unittest.TestCase):
     def test_write_phase_asks_for_a_script_it_can_run(self):
         text = constraints.block("write")
-        self.assertIn("output/.selfcheck.py", text)
+        self.assertIn("save_selfcheck", text)
         self.assertIn("PASS/FAIL", text)
 
     def test_write_phase_explains_the_cap(self):
@@ -45,7 +45,7 @@ class BlockTest(unittest.TestCase):
         self.assertLess(text.index("every hard limit passes"), text.index("improve the objective"))
 
     def test_verify_phase_is_a_reminder(self):
-        self.assertIn("run `output/.selfcheck.py`", constraints.block("verify"))
+        self.assertIn("save_selfcheck", constraints.block("verify"))
         self.assertNotEqual(constraints.block("verify"), constraints.block("write"))
 
     def test_other_phases_are_silent(self):

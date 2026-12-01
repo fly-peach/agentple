@@ -10,6 +10,7 @@ from pydantic_ai import ToolReturn
 from agentcore.tools import MCP_TOOLS, PLAN_TOOLS, build_tools, tool_names
 from agentcore.tools.handlers import (
     checklist,
+    selfcheck,
     files,
     patch,
     plan,
@@ -246,6 +247,44 @@ class ChecklistAndVerifyTest(unittest.TestCase):
     def test_verify_without_paths_is_an_error(self):
         result = run(verify.verify_deliverable(make_ctx(make_runtime())))
         self.assertTrue(result.startswith("error:"))
+
+class SelfCheckToolTest(unittest.TestCase):
+    def test_writes_the_script_and_runs_it(self):
+        runtime = make_runtime()
+        commands: list[str] = []
+
+        async def fake_exec(command, timeout_sec=120):
+            commands.append(command)
+            return {
+                "exit_code": 1,
+                "output": "headroom: measured=2400 limit=2600 FAIL\ntrays: measured=14 limit=18 PASS",
+            }
+
+        runtime.session.exec = fake_exec
+        result = run(selfcheck.save_selfcheck(make_ctx(runtime), "print('x')" * 3))
+        self.assertIn("/filesystem/output/.selfcheck.py", runtime.session.files)
+        self.assertIn("1 FAIL line", result)
+        self.assertIn("headroom", result)
+        self.assertIn(".selfcheck.py", commands[0])
+
+    def test_rejects_an_empty_script(self):
+        runtime = make_runtime()
+        result = run(selfcheck.save_selfcheck(make_ctx(runtime), ""))
+        self.assertTrue(result.startswith("error:"))
+        self.assertEqual(runtime.session.files, {})
+
+    def test_passing_script_is_reported_as_no_fail_lines(self):
+        runtime = make_runtime()
+
+        async def fake_exec(command, timeout_sec=120):
+            return {"exit_code": 0, "output": "headroom: measured=2700 limit=2600 PASS"}
+
+        runtime.session.exec = fake_exec
+        result = run(selfcheck.save_selfcheck(make_ctx(runtime), "print('ok')" * 4))
+        self.assertIn("no FAIL lines", result)
+
+    def test_registry_offers_it(self):
+        self.assertIn("save_selfcheck", tool_names(make_runtime()))
 
 
 class SummaryAndWindowTest(unittest.TestCase):
