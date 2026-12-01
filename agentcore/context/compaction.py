@@ -162,6 +162,19 @@ class ContextManager(AbstractCapability[Any]):
         cfg = getattr(ctx.deps, "cfg", config)
         left = ctx.remaining_time()
         phase = tracker.phase(left, cfg)
+
+        # Probe on the existing cadence: each phase once, then at most
+        # PROBE_MIN_SEC apart while the final phase repeats.
+        probed = tracker.should_probe(phase, getattr(cfg, "PROBE_MIN_SEC", 30.0))
+        if probed:
+            await stages.probe(ctx.deps.session, tracker, timeout_sec=30)
+
+        # A deliverable on disk is the moment the "write" discipline matters, so
+        # escalate to it even if the budget has not reached the write boundary:
+        # otherwise a fast run gets no steering at all.
+        if phase in ("survey", "build") and tracker.present:
+            phase = "write"
+
         if not tracker.should_announce(phase):
             return ""
         checklist = getattr(ctx.deps, "checklist", None) or []
@@ -177,8 +190,7 @@ class ContextManager(AbstractCapability[Any]):
                 if len(suggested) >= int(getattr(cfg, "REQUIREMENTS_MIN", 4)):
                     checklist = suggested
             source = "instruction" if checklist else "none"
-        if tracker.should_probe(phase, getattr(cfg, "PROBE_MIN_SEC", 30.0)):
-            await stages.probe(ctx.deps.session, tracker, timeout_sec=30)
+        if probed:
             checks = await self._self_check(ctx, phase, tracker, cfg)
             tracker.check_lines = checks
         else:
